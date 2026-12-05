@@ -222,6 +222,10 @@ pub(crate) fn fill_hp(ent: u32) -> Option<i32> {
         for c in set.characters() {
             if c.event_entity_id == ent {
                 let d = &mut c.modules.data;
+                // Do not overwrite HP once the enemy is already dead.
+                if d.hp <= 0 || c.chr_flags1c5.death_flag() {
+                    return None;
+                }
                 d.hp = d.max_hp;
                 return Some(d.max_hp);
             }
@@ -498,7 +502,7 @@ pub(crate) fn chr_hp(ent: u32) -> Option<i32> {
     for set in sets {
         for c in set.characters() {
             if c.event_entity_id == ent {
-                return Some(c.modules.data.hp);
+                return Some(if c.chr_flags1c5.death_flag() { 0 } else { c.modules.data.hp });
             }
         }
     }
@@ -1176,7 +1180,8 @@ pub(crate) fn chr_hp_max(ent: u32) -> Option<(i32, i32)> {
     for set in sets {
         for c in set.characters() {
             if c.event_entity_id == ent {
-                return Some((c.modules.data.hp, c.modules.data.max_hp));
+                let hp = if c.chr_flags1c5.death_flag() { 0 } else { c.modules.data.hp };
+                return Some((hp, c.modules.data.max_hp));
             }
         }
     }

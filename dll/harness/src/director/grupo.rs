@@ -43,6 +43,8 @@ impl Director {
 
     /// Enciende la oleada `w`: su flag (enemigos colocados) o los crea (`spawn_chr`).
     pub(super) fn encender_oleada(&mut self, enc: &Encounter, w: usize) {
+        self.oleada_desde = None;
+        self.max_vida_oleada.clear();
         let (lista, grupos) = (enc.lista(), enc.grupos());
         let Some(ola) = grupos.get(w) else { return };
         if self.jefe_msb {
@@ -218,6 +220,7 @@ impl Director {
     /// Escalado del acto y vida del combate a los de la oleada (menos `primero`, que ya lo tiene).
     pub(super) fn escalar_oleada(&mut self, enc: &Encounter, primero: u32) {
         self.escalado_intentos.clear();
+        self.max_vida_oleada.clear();
         let tier = self.tramo(enc.kind);
         for e in self.de_oleada(enc) {
             if e == primero {
@@ -238,6 +241,9 @@ impl Director {
         let tier = self.tramo(enc.kind);
         let vida = self.fx.as_ref().and_then(|f| f.motor.as_ref()).is_some_and(|m| m.vida_rivales());
         for e in self.de_oleada(enc) {
+            if self.muertos.contains(&e) {
+                continue;
+            }
             let sps = crate::chr_speffects(e);
             if sps.is_empty() {
                 continue;
