@@ -635,7 +635,7 @@ pub fn tick() {
     if d.recargar_viales
         && crate::player_area() == Some(HUB_AREA)
         && crate::screen_fade() < 0.05
-        && matches!(d.phase, Phase::Reward { .. } | Phase::Replace { .. } | Phase::Map)
+        && matches!(d.phase, Phase::Reward { .. } | Phase::EventItem { .. } | Phase::Replace { .. } | Phase::Map)
     {
         d.recargar_viales = false;
         let ok = crate::rest_at_grace();
@@ -681,7 +681,7 @@ pub fn tick() {
     if let Some((g, hp, acto, t)) = d.vuelta_guardada.as_ref() {
         let sigue = t.elapsed() < Duration::from_secs(25)
             && d.run.as_ref().is_some_and(|r| r.act_index == *acto)
-            && matches!(d.phase, Phase::Won { .. } | Phase::Returning { .. } | Phase::Reward { .. } | Phase::Replace { .. } | Phase::Map);
+            && matches!(d.phase, Phase::Won { .. } | Phase::Returning { .. } | Phase::Reward { .. } | Phase::EventItem { .. } | Phase::Replace { .. } | Phase::Map);
         if !sigue {
             d.vuelta_guardada = None;
         } else {
@@ -729,6 +729,7 @@ pub fn tick() {
         | Phase::Shop { .. }
         | Phase::Rest
         | Phase::Templar { .. }
+        | Phase::EventItem { .. }
         | Phase::Replace { .. }
         | Phase::CharSelect
         | Phase::Neow { .. } => overlay::SCREEN_CARDS,

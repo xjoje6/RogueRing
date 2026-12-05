@@ -401,6 +401,11 @@ enum Phase {
         ev: EventDef,
         result: Option<(String, Option<Encounter>)>,
     },
+    /// Item offered by an event so the player can take or leave it before returning to `back`.
+    EventItem {
+        item: Item,
+        back: Box<Phase>,
+    },
     /// Objeto que no cabe (o ceniza que hay que montar): elegir ranura. `back`: fase a la que se vuelve.
     Replace {
         item: Item,

@@ -333,7 +333,7 @@ impl Director {
         }
         // B: ir directo a "Saltar"/"Salir" en las pantallas que lo tienen.
         let cofre_dejable = matches!(&self.phase, Phase::Treasure { trap, .. } if self.cofre_se_deja(trap.is_some()));
-        if b && (cofre_dejable || matches!(self.phase, Phase::Reward { .. } | Phase::Shop { .. } | Phase::Replace { .. } | Phase::Templar { .. })) {
+        if b && (cofre_dejable || matches!(self.phase, Phase::Reward { .. } | Phase::Shop { .. } | Phase::EventItem { .. } | Phase::Replace { .. } | Phase::Templar { .. })) {
             self.sel = n - 1;
         }
         if left || right {
