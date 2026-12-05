@@ -906,7 +906,12 @@ impl Motor {
         if let Some((cur, max)) = crate::chr_resist(ent) {
             let max = max.to_vec();
             if let Some(prev) = self.resist_max.as_ref() {
-                procs = prev.iter().zip(&max).enumerate().filter(|(_, (a, b))| b > a).map(|(i, _)| i).collect();
+                let suben: Vec<usize> = prev.iter().zip(&max).enumerate().filter(|(_, (a, b))| b > a).map(|(i, _)| i).collect();
+                // Act scaling SpEffects raise multiple resistance caps simultaneously without prior buildup.
+                let sin_acumular = suben.iter().filter(|&&i| self.resist_cur.get(i).is_none_or(|&c| c >= prev[i])).count();
+                if sin_acumular < 3 {
+                    procs = suben;
+                }
             }
             for &i in &procs {
                 self.proc_at[i] = Some(now);

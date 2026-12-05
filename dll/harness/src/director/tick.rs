@@ -123,19 +123,30 @@ pub fn tick() {
                 }
             } else {
                 use rogue_core::run::Formato;
-                // Vida al máximo en los primeros segundos de cada oleada (el escalado cambia su máximo),
-                // con el escalado comprobado antes: puesto justo al encenderlos, a veces no queda (el jugador,
-                // 16-10: unos Exiliados con su vida base, 134 en vez de 806).
-                if d.oleada_desde.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
-                    d.asegurar_escalado(&enc);
-                    for e in d.de_oleada(&enc) {
-                        crate::fill_hp(e);
-                    }
-                }
                 d.apagar_pendientes(&enc);
                 d.mejorar_invocados();
                 d.vigilar_invocacion();
                 let vivos = d.vivos(&enc);
+                // During the first seconds of a wave, scaling SpEffects may raise max HP asynchronously.
+                // Only compensate that max HP increase on living enemies, without touching dead ones or erasing damage.
+                if d.oleada_desde.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
+                    d.asegurar_escalado(&enc);
+                    for &e in &vivos {
+                        let Some((hp, max)) = crate::chr_hp_max(e) else { continue };
+                        if hp <= 0 {
+                            continue;
+                        }
+                        match d.max_vida_oleada.insert(e, max) {
+                            None => {
+                                crate::fill_hp(e);
+                            }
+                            Some(prev) if max > prev => {
+                                crate::set_chr_hp(e, hp + (max - prev));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
                 let olas = enc.grupos().len();
                 // Escolta: al caer el líder, cae su gente. Aguante: se gana al pasar el tiempo.
                 let lider = (enc.formato == Formato::Escolta).then(|| d.grupo.get(enc.lider.unwrap_or(0)).copied()).flatten();
