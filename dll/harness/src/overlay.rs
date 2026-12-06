@@ -441,7 +441,22 @@ impl ImguiRenderLoop for Overlay {
                     rogue_ui::grafico::draw_resumen_combate(ui, seg, &danio, t_in, fonts);
                 }
             }
-            Some(UiState::Personajes { nombre, lema, pasiva, armas, arma_sel, apariencias, apariencia_sel, invocaciones, invocacion_sel, idx, total }) => {
+            Some(UiState::Personajes {
+                nombre,
+                lema,
+                pasiva,
+                armas,
+                arma_sel,
+                arma_equipada,
+                apariencias,
+                apariencia_sel,
+                apariencia_equipada,
+                invocaciones,
+                invocacion_sel,
+                invocacion_equipada,
+                idx,
+                total,
+            }) => {
                 let armas = armas.into_iter().map(|(n, ti, k, i)| (n, ti, k, self.icons.get(&i).copied().flatten())).collect();
                 let view = rogue_ui::personajes::PersonajesView {
                     nombre,
@@ -449,10 +464,13 @@ impl ImguiRenderLoop for Overlay {
                     pasiva,
                     armas,
                     arma_sel,
+                    arma_equipada,
                     apariencias,
                     apariencia_sel,
+                    apariencia_equipada,
                     invocaciones,
                     invocacion_sel,
+                    invocacion_equipada,
                     idx,
                     total,
                     t: t_in,

@@ -139,12 +139,15 @@ pub enum UiState {
         pasiva: String,
         armas: Vec<(String, String, Option<String>, i32)>,
         arma_sel: usize,
+        arma_equipada: usize,
         /// (nombre, candado) de sus apariencias: la de siempre primero.
         apariencias: Vec<(String, Option<String>)>,
         apariencia_sel: usize,
+        apariencia_equipada: usize,
         /// (nombre, candado) de sus invocaciones, si tiene, y la elegida.
         invocaciones: Vec<(String, Option<String>)>,
         invocacion_sel: usize,
+        invocacion_equipada: usize,
         idx: usize,
         total: usize,
     },
@@ -320,10 +323,10 @@ fn ui_state_base() -> Option<UiState> {
             });
             UiState::Titulo { opciones, selected: d.sel, texto, guardada }
         }
-        Phase::Personajes { idx } => {
+        Phase::Personajes { idx, arma, apariencia, invocacion } => {
             let c = d.chars.get(*idx).cloned()?;
-            let elegida = d.arma_de(&c);
             let v = d.victorias(&c);
+            let (arma_equipada, apariencia_equipada, invocacion_equipada) = d.indices_personaje(*idx);
             UiState::Personajes {
                 nombre: c.nombre.clone(),
                 lema: c.lema.clone(),
@@ -339,20 +342,16 @@ fn ui_state_base() -> Option<UiState> {
                         (nombre, tipo, candado, icono)
                     })
                     .collect(),
-                arma_sel: c.armas.iter().position(|a| *a == elegida).unwrap_or(0),
+                arma_sel: (*arma).min(c.armas.len().saturating_sub(1)),
+                arma_equipada,
                 apariencias: std::iter::once((t("Default").to_string(), None))
                     .chain(c.apariencias.iter().map(|a| {
                         let candado = (v < a.victorias).then(|| tf("Win {} runs with the {} ({}/{})", &[&a.victorias, &c.nombre, &v.min(a.victorias), &a.victorias]));
                         (a.nombre.clone(), candado)
                     }))
                     .collect(),
-                apariencia_sel: d
-                    .perfil
-                    .apariencias
-                    .get(&c.id)
-                    .and_then(|id| c.apariencias.iter().position(|a| &a.id == id && v >= a.victorias))
-                    .map(|k| k + 1)
-                    .unwrap_or(0),
+                apariencia_sel: (*apariencia).min(c.apariencias.len()),
+                apariencia_equipada,
                 invocaciones: c
                     .invocaciones
                     .iter()
@@ -363,10 +362,8 @@ fn ui_state_base() -> Option<UiState> {
                         (i.nombre.clone(), candado)
                     })
                     .collect(),
-                invocacion_sel: c
-                    .invocacion(d.perfil.invocaciones.get(&c.id).map(String::as_str), v)
-                    .and_then(|i| c.invocaciones.iter().position(|x| x.id == i.id))
-                    .unwrap_or(0),
+                invocacion_sel: (*invocacion).min(c.invocaciones.len().saturating_sub(1)),
+                invocacion_equipada,
                 idx: *idx,
                 total: d.chars.len(),
             }

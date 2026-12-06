@@ -520,16 +520,45 @@ impl Director {
         crate::log(&format!("vestuario: {dadas} objetos nuevos"));
     }
 
+    /// Returns the currently equipped (unlocked) indices (weapon, appearance, summon) for character `idx`.
+    pub(super) fn indices_personaje(&self, idx: usize) -> (usize, usize, usize) {
+        let Some(c) = self.chars.get(idx) else { return (0, 0, 0) };
+        let v = self.victorias(c);
+        let elegida = self.arma_de(c);
+        let arma = c.armas.iter().position(|a| *a == elegida).unwrap_or(0);
+        let apariencia = self
+            .perfil
+            .apariencias
+            .get(&c.id)
+            .and_then(|id| c.apariencias.iter().position(|a| &a.id == id && v >= a.victorias))
+            .map(|k| k + 1)
+            .unwrap_or(0);
+        let invocacion = c
+            .invocacion(self.perfil.invocaciones.get(&c.id).map(String::as_str), v)
+            .and_then(|i| c.invocaciones.iter().position(|x| x.id == i.id))
+            .unwrap_or(0);
+        (arma, apariencia, invocacion)
+    }
+
     /// Pantalla de Personajes: le pone al jugador la ropa y el arma elegida del personaje `idx`.
     pub(super) fn probar_personaje(&mut self, idx: usize) -> String {
+        let (arma, apariencia, _) = self.indices_personaje(idx);
+        self.probar_personaje_preview(idx, arma, apariencia)
+    }
+
+    /// Equips the selected weapon and appearance on the 3D character model (supports previewing locked unlocks).
+    pub(super) fn probar_personaje_preview(&mut self, idx: usize, arma_idx: usize, apariencia_idx: usize) -> String {
         let Some(c) = self.chars.get(idx).cloned() else { return "sin personaje".into() };
-        let mut log = vec![c.nombre.clone(), self.vestir(&c)];
-        // El arma: la del inventario (cualquier mejora o afinidad), en la mano derecha; si no está,
-        // como en la run.
-        let arma = self.arma_de(&c) as u32;
+        let ropa = if apariencia_idx > 0 {
+            c.apariencias.get(apariencia_idx - 1).map(|a| a.ropa.as_slice()).unwrap_or(&c.ropa)
+        } else {
+            c.ropa.as_slice()
+        };
+        let mut log = vec![c.nombre.clone(), self.vestir_ropa(ropa)];
+        let arma = c.armas.get(arma_idx).copied().unwrap_or_else(|| self.arma_de(&c)) as u32;
         let ya = equip::inventory().iter().find(|e| e.2 < PROTECTOR_BIT && e.2 - e.2 % 10_000 == arma).map(|e| e.0);
         match ya {
-            Some(idx) => log.push(format!("{:?}", equip::equip_idx(1, idx))),
+            Some(inv_idx) => log.push(format!("{:?}", equip::equip_idx(1, inv_idx))),
             None => {
                 if let Some(mut w) = self.pool.iter().find(|i| i.id == arma as i32).cloned() {
                     w.doble = c.doble;
@@ -570,6 +599,10 @@ impl Director {
     /// Nightreign son el héroe entero en el torso).
     pub(super) fn vestir(&self, c: &CharacterDef) -> String {
         let ropa = c.ropa_con(self.perfil.apariencias.get(&c.id).map(String::as_str), self.victorias(c));
+        self.vestir_ropa(&ropa)
+    }
+
+    fn vestir_ropa(&self, ropa: &[i32]) -> String {
         let mut puestas = 0;
         for (i, &id) in ropa.iter().enumerate().take(4) {
             let slot = 12 + i as u32;

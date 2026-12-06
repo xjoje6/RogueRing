@@ -335,9 +335,12 @@ enum Pausa {
 enum Phase {
     /// Menú principal del mod: lo primero que se ve al cargar la partida.
     MainMenu,
-    /// Pantalla de Personajes: el personaje `idx` en el mundo, con su ropa y el arma elegida.
+    /// Pantalla de Personajes: el personaje `idx` en el mundo, con cursor de vista previa para arma, apariencia e invocación.
     Personajes {
         idx: usize,
+        arma: usize,
+        apariencia: usize,
+        invocacion: usize,
     },
     /// Elegir personaje al empezar la run (tres cartas, como StS).
     CharSelect,
