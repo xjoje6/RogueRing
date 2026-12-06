@@ -95,7 +95,8 @@ fn start(module: HMODULE) {
     // Antes de que el juego lea los guardados: partida plantilla para quien no tenga partida del mod.
     log(&plantilla::instalar(&root));
     let hmod = module.0 as isize;
-    sonido::iniciar(root.clone());
+    let volumen = rogue_core::perfil::Perfil::load(&root.join("runtime").join("perfil.json")).volumen;
+    sonido::iniciar(root.clone(), volumen);
     std::thread::spawn(move || {
         use hudhook::hooks::dx12::ImguiDx12Hooks;
         let r = hudhook::Hudhook::builder()

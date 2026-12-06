@@ -37,6 +37,7 @@ impl Director {
         };
         v.push((t("Co-op").into(), coop.0, coop.1, Menu::Coop));
         v.push((t("Compendium").into(), t("Every blessing you have found.").into(), false, Menu::Compendio));
+        v.push((t("Options").into(), t("Audio, language, and Elden Ring settings.").into(), false, Menu::Opciones));
         v.push((t("Quit game").into(), String::new(), false, Menu::Salir));
         v
     }
@@ -55,6 +56,7 @@ impl Director {
             ),
             // Versión de pruebas: rivales y recompensas a elegir, desde el mapa.
             (t("Tests").into(), t("Fight whoever you want and take any reward.").into(), !matches!(self.phase, Phase::Map), Pausa::Pruebas),
+            (t("Options").into(), t("Audio, language, and Elden Ring settings.").into(), false, Pausa::Opciones),
             (t("Main menu").into(), menu.into(), peleando, Pausa::Menu),
             (t("Abandon run").into(), t("The run ends here.").into(), false, Pausa::Abandonar),
             (t("Quit game").into(), t("Your run is saved.").into(), false, Pausa::Salir),
@@ -63,6 +65,135 @@ impl Director {
         .filter(|o| !matches!(o.3, Pausa::Pruebas) || self.modo_pruebas())
         .filter(|o| !matches!(o.3, Pausa::Ascension) || self.run.as_ref().is_some_and(|r| r.ascension > 0))
         .collect()
+    }
+
+    /// Options submenu rows: (label, detail, disabled).
+    pub(super) fn opciones_items(&self) -> Vec<(String, String, bool)> {
+        let vol = crate::sonido::volumen_actual();
+        let vol_txt = if vol == 0 { t("Volume: Muted").into() } else { tf("Volume: {}%", &[&vol]) };
+        let pref = crate::idioma::preferencia(&self.root);
+        let lang_name = match pref {
+            Some("es") => "Español",
+            Some("en") => "English",
+            _ => t("Auto (Steam)"),
+        };
+        let lang_txt = tf("Language: {}", &[&lang_name]);
+        let lang_changed = crate::idioma::efectivo(pref) != crate::idioma::codigo_activo();
+        let lang_det = if lang_changed { t("Restart the game to apply.") } else { t("Left/Right or A to change.") };
+        let peleando = matches!(self.phase, Phase::Arena { .. } | Phase::Combat { .. } | Phase::Won { .. } | Phase::Returning { .. });
+        let game_det = if peleando {
+            t("Finish the fight first.")
+        } else {
+            t("Open Elden Ring's menu (START) for graphics, sound, and controls.")
+        };
+        vec![
+            (vol_txt, t("Left/Right: 5%, LB/RB: 10%, A: mute.").into(), false),
+            (lang_txt, lang_det.into(), false),
+            (t("Elden Ring settings").into(), game_det.into(), peleando),
+            (t("Back").into(), String::new(), false),
+        ]
+    }
+
+    /// Right-hand panel summary for the Options submenu.
+    pub(super) fn texto_opciones(&self) -> String {
+        let vol = crate::sonido::volumen_actual();
+        let filled = (vol as usize + 2) / 5;
+        let bar = format!("[{}{}] {}%", "=".repeat(filled), "-".repeat(20 - filled), vol);
+        let pref = crate::idioma::preferencia(&self.root);
+        let next = crate::idioma::efectivo(pref);
+        let active = crate::idioma::codigo_activo();
+        let mut lines = vec![format!("{}\n{bar}", t("Master volume"))];
+        if next != active {
+            lines.push(t("Language change will apply the next time you start the game.").into());
+        }
+        lines.push(t("Use Elden Ring settings to adjust display, camera, keybinds, or individual audio channels.").into());
+        lines.join("\n\n")
+    }
+
+    /// Controller navigation inside the Options submenu.
+    pub(super) fn nav_opciones(&mut self, pressed: u16) {
+        let Some(sel) = self.opciones else { return };
+        let n = 4usize;
+        let up = pressed & 0x0001 != 0;
+        let down = pressed & 0x0002 != 0;
+        let left = pressed & 0x0004 != 0;
+        let right = pressed & 0x0008 != 0;
+        let lb = pressed & 0x0100 != 0;
+        let rb = pressed & 0x0200 != 0;
+        let a = pressed & 0x1000 != 0;
+        let b = pressed & 0x2000 != 0;
+        let start = pressed & 0x0010 != 0;
+
+        if b || start {
+            self.opciones = None;
+            play_se(Se::Back);
+            return;
+        }
+        if up || down {
+            let nsel = if up { (sel + n - 1) % n } else { (sel + 1) % n };
+            self.opciones = Some(nsel);
+            play_se(Se::Cursor);
+            return;
+        }
+        match sel {
+            // Volume row: Left/Right = 5%, LB/RB = 10%, A = toggle mute.
+            0 => {
+                let cur = crate::sonido::volumen_actual();
+                let next = if left {
+                    Some(cur.saturating_sub(5))
+                } else if right {
+                    Some((cur + 5).min(100))
+                } else if lb {
+                    Some(cur.saturating_sub(10))
+                } else if rb {
+                    Some((cur + 10).min(100))
+                } else if a {
+                    if cur > 0 {
+                        self.volumen_previo = cur;
+                        Some(0)
+                    } else {
+                        Some(self.volumen_previo.max(5))
+                    }
+                } else {
+                    None
+                };
+                if let Some(v) = next {
+                    if v > 0 {
+                        self.volumen_previo = v;
+                    }
+                    crate::sonido::set_volumen(v);
+                    self.perfil.volumen = Some(v);
+                    self.perfil.save(&self.root.join("runtime").join("perfil.json"));
+                    play_se(Se::Cursor);
+                    crate::log(&format!("opciones: volumen {v}%"));
+                }
+            }
+            // Language row: cycle Auto (Steam) / English / Español.
+            1 if left || right || a => {
+                let order = [None, Some("en"), Some("es")];
+                let cur = crate::idioma::preferencia(&self.root);
+                let idx = order.iter().position(|&x| x == cur).unwrap_or(0);
+                let next = if left { order[(idx + order.len() - 1) % order.len()] } else { order[(idx + 1) % order.len()] };
+                crate::idioma::guardar_preferencia(&self.root, next);
+                play_se(Se::Cursor);
+                crate::log(&format!("opciones: idioma {}", next.unwrap_or("auto")));
+            }
+            // Native Elden Ring settings (outside combat).
+            2 if a => {
+                let peleando = matches!(self.phase, Phase::Arena { .. } | Phase::Combat { .. } | Phase::Won { .. } | Phase::Returning { .. });
+                if !peleando {
+                    self.libre = true;
+                    play_se(Se::Confirm);
+                    crate::log("opciones: ajustes de Elden Ring (manos libres)");
+                }
+            }
+            // Back row.
+            3 if a => {
+                self.opciones = None;
+                play_se(Se::Back);
+            }
+            _ => {}
+        }
     }
 
     pub(super) fn cerrar_pausa(&mut self) {
@@ -90,6 +221,10 @@ impl Director {
                 self.cerrar_pausa();
                 self.abrir_pruebas();
                 "menú de pruebas".into()
+            }
+            Pausa::Opciones => {
+                self.opciones = Some(0);
+                "opciones".into()
             }
             Pausa::Menu => {
                 self.cerrar_pausa();
@@ -628,6 +763,10 @@ impl Director {
                         self.menu_coop = true;
                         self.sel = 0;
                         "cooperativo: menú".into()
+                    }
+                    Some(Menu::Opciones) => {
+                        self.opciones = Some(0);
+                        "opciones".into()
                     }
                     Some(Menu::Salir) => {
                         crate::salir_del_juego();

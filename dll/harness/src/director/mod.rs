@@ -290,6 +290,7 @@ enum Menu {
     Personajes,
     Coop,
     Compendio,
+    Opciones,
     Salir,
 }
 
@@ -324,6 +325,7 @@ struct Sala {
 enum Pausa {
     Seguir,
     Pruebas,
+    Opciones,
     Menu,
     Abandonar,
     Salir,
@@ -635,9 +637,16 @@ struct Director {
     /// Si el objeto no se pudo usar solo: manos libres para usarlo desde el inventario (START), con
     /// el juego a la vista; SELECT vuelve al menú del mod.
     libre: bool,
+    /// Options submenu cursor (opened from MainMenu or Pause).
+    opciones: Option<usize>,
+    /// Last non-zero volume percentage for quick mute/unmute toggle in Options.
+    volumen_previo: u8,
     /// Última línea de diagnóstico del cooperativo en combate.
     diag_at: Option<Instant>,
 }
+
+/// True while the overlay is hidden in native-menu mode (START opens Elden Ring menu, SELECT returns).
+pub static LIBRE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 static DIRECTOR: Mutex<Option<Director>> = Mutex::new(None);
 /// Aviso de una bendición ganada.
@@ -944,6 +953,7 @@ fn build_director(root: &Path, seed: &str) -> Result<Director, String> {
         .map(|m| m.into_iter().map(|(pj, a)| (pj, a.into_iter().filter_map(|(k, v)| Some((k.parse().ok()?, v))).collect())).collect())
         .unwrap_or_default();
     let perfil = rogue_core::perfil::Perfil::load(&root.join("runtime").join("perfil.json"));
+    let volumen_previo = perfil.volumen.filter(|&v| v > 0).unwrap_or(50);
     // También en los paquetes privados con data/desbloqueado.txt (tools/empaquetar.py), para revisar todo
     // sin ganar runs (23-10).
     let desarrollo = std::env::var("ROGUE_DESARROLLO").is_ok_and(|v| v == "1") || root.join("data").join("desbloqueado.txt").exists();
@@ -1088,6 +1098,8 @@ fn build_director(root: &Path, seed: &str) -> Result<Director, String> {
         sala: None,
         aviso_coop: None,
         libre: false,
+        opciones: None,
+        volumen_previo,
         clave: None,
         diag_at: None,
     })

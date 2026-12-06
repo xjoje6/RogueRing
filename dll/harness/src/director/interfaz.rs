@@ -278,6 +278,18 @@ fn ui_state_base() -> Option<UiState> {
             modo: Modo::Menu,
         });
     }
+    if let Some(osel) = d.opciones {
+        let opciones = d.opciones_items().into_iter().map(|o| (o.0, o.1, o.2, None)).collect();
+        return Some(UiState::Event {
+            cabecera: t("OPTIONS").into(),
+            titulo: t("Options").into(),
+            texto: d.texto_opciones(),
+            imagen: String::new(),
+            opciones,
+            selected: osel,
+            modo: Modo::Menu,
+        });
+    }
     if let Some(psel) = d.pausa {
         let texto = tf("Act {}. Seed {}.", &[&(run.act_index + 1), &run.seed]);
         let opciones = d.pausa_opciones().into_iter().map(|o| (o.0, o.1, o.2, None)).collect();

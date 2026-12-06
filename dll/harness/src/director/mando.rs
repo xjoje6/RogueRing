@@ -31,9 +31,9 @@ impl Director {
             self.nav_clave(pressed);
             return;
         }
-        // Manos libres del cooperativo: el mando es del juego; SELECT vuelve al menú del mod.
+        // Native game control mode (Co-op manual / Elden Ring settings): SELECT returns to the mod menu.
         if self.libre {
-            if pressed & 0x0020 != 0 || !matches!(self.phase, Phase::MainMenu) {
+            if pressed & 0x0020 != 0 {
                 self.libre = false;
                 play_se(Se::Back);
             }
@@ -135,6 +135,11 @@ impl Director {
                 self.ver_ascension = false;
                 play_se(Se::Back);
             }
+            return;
+        }
+        // Options submenu (accessible from MainMenu and Pause).
+        if self.opciones.is_some() {
+            self.nav_opciones(pressed);
             return;
         }
         // Menú de pruebas (versión de pruebas): por encima de todo.

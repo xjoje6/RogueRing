@@ -65,6 +65,9 @@ pub struct Perfil {
     /// Bendiciones conseguidas alguna vez (compendio).
     #[serde(default)]
     pub vistas: BTreeSet<String>,
+    /// Master volume percentage (0..=100) for the game's Windows audio session; None keeps Windows volume.
+    #[serde(default)]
+    pub volumen: Option<u8>,
 }
 
 impl Perfil {
@@ -121,5 +124,15 @@ mod tests {
         assert_eq!(p.max_ascension("monje"), 0);
         assert_eq!(p.runs, 3);
         assert_eq!(p.victorias["samurai"], 2);
+    }
+
+    #[test]
+    fn volumen_persistencia_y_compatibilidad() {
+        let antiguo: Perfil = serde_json::from_str(r#"{"runs": 2}"#).unwrap();
+        assert_eq!(antiguo.volumen, None);
+        let p = Perfil { volumen: Some(45), ..Default::default() };
+        let json = serde_json::to_string(&p).unwrap();
+        let leido: Perfil = serde_json::from_str(&json).unwrap();
+        assert_eq!(leido.volumen, Some(45));
     }
 }
