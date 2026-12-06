@@ -416,6 +416,13 @@ enum Phase {
     },
 }
 
+/// Snapshot of weapons, armor, and grip captured before entering the Characters screen.
+struct VestuarioPrevio {
+    armas: [(u32, Option<u32>); 6],
+    ropa: [(u32, Option<u32>); 4],
+    dos_manos: bool,
+}
+
 struct Director {
     root: PathBuf,
     acts: Vec<ActDef>,
@@ -488,6 +495,8 @@ struct Director {
     acto_prueba: Option<usize>,
     /// Hasta cuándo se cierran solos los avisos de objeto nuevo del juego (vestuario por adelantado).
     cerrar_avisos: Option<Instant>,
+    /// Snapshot of weapons, armor, and grip saved before opening the Characters screen.
+    vestuario_previo: Option<VestuarioPrevio>,
     /// HUD del juego oculto ahora (menú y Personajes).
     hud_oculto: bool,
     /// Viales que quedan y máximo (se leen en el hilo del juego mientras se ve el mapa).
@@ -1001,6 +1010,7 @@ fn build_director(root: &Path, seed: &str) -> Result<Director, String> {
         compendio_dar: false,
         acto_prueba: None,
         cerrar_avisos: None,
+        vestuario_previo: None,
         hud_oculto: false,
         viales: None,
         arma: None,
@@ -1167,6 +1177,7 @@ fn retomar(d: &mut Director, mut run: RunState) {
             },
         });
         d.run = Some(run);
+        d.restaurar_vestuario();
         d.phase = Phase::Map;
         d.apply_relics();
         d.apply_passive();

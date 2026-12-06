@@ -524,29 +524,85 @@ impl Director {
     pub(super) fn probar_personaje(&mut self, idx: usize) -> String {
         let Some(c) = self.chars.get(idx).cloned() else { return "sin personaje".into() };
         let mut log = vec![c.nombre.clone(), self.vestir(&c)];
-        // El arma: la del inventario (cualquier mejora o afinidad), en la mano derecha; si no está,
-        // como en la run.
+        // Equip from inventory (or give a preview copy without deleting the player's run weapon).
         let arma = self.arma_de(&c) as u32;
         let ya = equip::inventory().iter().find(|e| e.2 < PROTECTOR_BIT && e.2 - e.2 % 10_000 == arma).map(|e| e.0);
-        match ya {
-            Some(idx) => log.push(format!("{:?}", equip::equip_idx(1, idx))),
-            None => {
-                if let Some(mut w) = self.pool.iter().find(|i| i.id == arma as i32).cloned() {
-                    w.doble = c.doble;
-                    log.push(self.swap_weapon(&w));
-                }
-            }
+        match ya.map(Ok).unwrap_or_else(|| equip::give_new(arma, -1)).and_then(|i| equip::equip_idx(1, i)) {
+            Ok(()) => log.push("arma OK".into()),
+            Err(e) => log.push(format!("arma {arma}: {e}")),
+        }
+        // Clear offhand during preview without removing it from inventory so dual-wield runs stay intact.
+        if equip::slot_item(0).is_some() {
+            let _ = equip::unequip(0);
         }
         crate::mirar_a_camara();
         log.join("; ")
+    }
+
+    /// Saves currently equipped weapons, armor, and grip before entering the Characters screen.
+    pub(super) fn guardar_vestuario(&mut self) {
+        let mut armas = [(0u32, None); 6];
+        for (i, slot) in (0..6u32).enumerate() {
+            armas[i] = (slot, equip::slot_item(slot).map(|(idx, _)| idx));
+        }
+        let mut ropa = [(0u32, None); 4];
+        for (i, slot) in (12..16u32).enumerate() {
+            ropa[i] = (slot, equip::slot_item(slot).map(|(idx, _)| idx));
+        }
+        let dos_manos = equip::arm_style() == Some(eldenring::cs::ChrAsmArmStyle::RightBothHands);
+        self.vestuario_previo = Some(VestuarioPrevio { armas, ropa, dos_manos });
+    }
+
+    /// Restores the active run's weapons and grip after leaving the Characters screen.
+    /// Armor follows the active run class's selected outfit so cosmetic changes still apply
+    /// while browsing other classes never leaks their gear into an in-progress run.
+    pub(super) fn restaurar_vestuario(&mut self) {
+        let Some(prev) = self.vestuario_previo.take() else { return };
+        let run_ref = self
+            .guardada
+            .as_ref()
+            .or_else(|| self.run.as_ref().filter(|r| r.personaje.is_some() && !r.terminada));
+        let Some(run) = run_ref else { return };
+        let run_char = run.personaje.as_deref().and_then(|id| self.chars.iter().find(|c| c.id == id)).cloned();
+        for (slot, item) in prev.armas {
+            match item {
+                Some(idx) => {
+                    let _ = equip::equip_idx(slot, idx);
+                }
+                None if equip::slot_item(slot).is_some() => {
+                    let _ = equip::unequip(slot);
+                }
+                None => {}
+            }
+        }
+        equip::select_first_weapons();
+        equip::set_two_handed(prev.dos_manos);
+        if let Some(c) = run_char {
+            let _ = self.vestir(&c);
+        } else {
+            for (slot, item) in prev.ropa {
+                match item {
+                    Some(idx) => {
+                        let _ = equip::equip_idx(slot, idx);
+                    }
+                    None if equip::slot_item(slot).is_some() => {
+                        let _ = equip::unequip(slot);
+                    }
+                    None => {}
+                }
+            }
+        }
     }
 
     /// Elige personaje. La run y las pantallas siguen al momento; lo que toca al personaje en el juego
     /// (atributos, arma, frascos, pasiva) espera a que termine la carga si hace falta: tras morir, la run
     /// nueva lleva al centro y el personaje no existe hasta que acaba (char_pendiente, lo aplica tick).
     pub(super) fn choose_character(&mut self, c: &CharacterDef) -> String {
+        let inv = c.invocacion(self.perfil.invocaciones.get(&c.id).map(String::as_str), self.victorias(c)).cloned();
         if let Some(run) = self.run.as_mut() {
             run.personaje = Some(c.id.clone());
+            // Lock the starting summon into the run state so hub changes do not alter an active run.
+            run.invocacion = inv;
             run.historia.push(rogue_core::run::NodeLog { acto: 1, tipo: "Inicio".into(), vida_min: 1.0, ..Default::default() });
         }
         let mut log = vec![if jugador_listo() {
@@ -591,7 +647,7 @@ impl Director {
             }
             // La que ya está en el inventario (vestuario por adelantado); si no, una nueva.
             let ya = equip::inventory().iter().find(|e| e.2 == inv_id).map(|e| e.0);
-            let vieja = vieja.filter(|_| ya.is_none());
+            let vieja = vieja.filter(|_| ya.is_none() && self.vestuario_previo.is_none());
             match ya.map(Ok).unwrap_or_else(|| equip::give_new(inv_id, -1)).and_then(|idx| equip::equip_idx(slot, idx)) {
                 Ok(()) => {
                     puestas += 1;
