@@ -286,9 +286,9 @@ impl Director {
         }
         match item {
             Some(it) => {
-                let nombre = it.nombre.clone();
-                let _ = self.acquire(it, back);
-                log.push(tf("You get {}.", &[&nombre]));
+                // Offer event items via a confirmation card instead of auto-equipping/replacing gear.
+                self.phase = Phase::EventItem { item: it, back: Box::new(back) };
+                self.sel = 0;
             }
             None => self.phase = back,
         }
@@ -371,7 +371,7 @@ impl Director {
         let msg = self.apply_effects(now, back);
         if !msg.is_empty() {
             let target = match &mut self.phase {
-                Phase::Replace { back, .. } => back.as_mut(),
+                Phase::Replace { back, .. } | Phase::EventItem { back, .. } => back.as_mut(),
                 p => p,
             };
             if let Phase::Event { result: Some((t, _)), .. } = target {
@@ -554,6 +554,7 @@ impl Director {
             Phase::CharSelect => self.chars.len(),
             Phase::Neow { .. } => 3,
             Phase::Shop { wares } => wares.len() + 1,
+            Phase::EventItem { .. } => 2,
             Phase::Replace { options, .. } => options.len() + 1,
             Phase::Event { ev, result: None } => ev.opciones.len(),
             Phase::Event { result: Some(_), .. } => 1,
@@ -698,6 +699,23 @@ impl Director {
                         "fin del evento".into()
                     }
                 }
+            }
+            Phase::EventItem { item, back } => {
+                let msg = if sel == 0 {
+                    let nombre = item.nombre.clone();
+                    let r = self.acquire(item, *back);
+                    if let Phase::Event { result: Some((t, _)), .. } = &mut self.phase {
+                        t.push_str(&format!("\n\n{}", tf("You get {}.", &[&nombre])));
+                    }
+                    format!("evento: {nombre} ({r})")
+                } else {
+                    let nombre = item.nombre.clone();
+                    self.phase = *back;
+                    format!("evento: {nombre} stays behind")
+                };
+                self.sel = 0;
+                self.save();
+                msg
             }
             Phase::Replace { item, options, back } => {
                 let msg = match options.get(sel) {

@@ -709,6 +709,22 @@ fn ui_state_base() -> Option<UiState> {
             };
             UiState::Event { cabecera: t("ENCOUNTER").into(), titulo: ev.titulo.clone(), texto, imagen: ev.imagen.clone(), opciones, selected: d.sel, modo: Modo::Encuentro }
         }
+        Phase::EventItem { item, .. } => UiState::Cards {
+            cabecera: t("ENCOUNTER").into(),
+            titulo: item.nombre.clone(),
+            linea: if item.categoria == rewards::Category::Arma {
+                d.current_weapon_name().map(|w| tf("Your weapon: {}", &[&w])).unwrap_or_default()
+            } else {
+                td(&item.tipo)
+            },
+            instruccion: String::new(),
+            cards: vec![d.offer_card(item)],
+            selected: d.sel,
+            salir: Some(t("Leave it").into()),
+            ayuda: ayuda(&[("A", "Take"), ("B", "Leave it")]),
+            destacada: None,
+            fondo: None,
+        },
         Phase::Replace { item, options, .. } => {
             let gem = item.categoria == rewards::Category::Ceniza;
             let cards = options

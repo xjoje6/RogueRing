@@ -339,7 +339,7 @@ impl Director {
         let fase = match &self.phase {
             Phase::Map => "mapa",
             Phase::Arena { .. } | Phase::Combat { .. } | Phase::Won { .. } => "combate",
-            Phase::Returning { .. } | Phase::Reward { .. } | Phase::Replace { .. } => "recompensa",
+            Phase::Returning { .. } | Phase::Reward { .. } | Phase::EventItem { .. } | Phase::Replace { .. } => "recompensa",
             Phase::Event { .. } => "evento",
             Phase::Shop { .. } => "tienda",
             Phase::Rest => "gracia",
