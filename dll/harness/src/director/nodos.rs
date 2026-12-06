@@ -391,6 +391,7 @@ impl Director {
         }
         self.reiniciar_coop();
         self.elegido = None;
+        self.vestuario_previo = None;
         // Cooperativo: la semilla la saca el anfitrión, nueva cada vez, y los demás entran con la suya
         // (16-10: salía siempre la de la sesión). Un invitado espera a que el anfitrión empiece.
         let semilla = if !crate::coop::hay_companeros() {
@@ -621,6 +622,7 @@ impl Director {
                         "compendio".into()
                     }
                     Some(Menu::Personajes) => {
+                        self.guardar_vestuario();
                         self.phase = Phase::Personajes { idx: 0 };
                         self.probar_personaje(0)
                     }

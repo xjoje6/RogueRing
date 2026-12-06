@@ -451,7 +451,6 @@ pub fn set_two_handed(on: bool) -> bool {
     true
 }
 
-#[cfg(feature = "banco")]
 /// Estilo de agarre actual (una mano, dos manos...).
 pub fn arm_style() -> Option<eldenring::cs::ChrAsmArmStyle> {
     player_game_data().map(|gd| gd.equipment.chr_asm.equipment.arm_style)

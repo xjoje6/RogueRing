@@ -124,6 +124,7 @@ impl Director {
             }
             if b {
                 play_se(Se::Back);
+                self.restaurar_vestuario();
                 self.phase = Phase::MainMenu;
                 self.sel = self.menu_opciones().iter().position(|o| o.3 == Menu::Personajes).unwrap_or(0);
             }
