@@ -717,10 +717,10 @@ pub fn tick() {
     }
     // Qué pantalla se ve y si el personaje recibe el mando.
     let screen = match d.phase {
-        _ if d.pausa.is_some() || d.menu_pruebas.is_some() => overlay::SCREEN_EVENT,
+        _ if d.libre => overlay::SCREEN_NONE,
+        _ if d.pausa.is_some() || d.menu_pruebas.is_some() || d.opciones.is_some() => overlay::SCREEN_EVENT,
         _ if d.show_compendio => overlay::SCREEN_LIST,
         Phase::Map if d.show_list => overlay::SCREEN_LIST,
-        Phase::MainMenu if d.libre => overlay::SCREEN_NONE,
         Phase::MainMenu => overlay::SCREEN_EVENT,
         Phase::Personajes { .. } => overlay::SCREEN_PERSONAJES,
         Phase::Map => overlay::SCREEN_MAP,
@@ -885,6 +885,7 @@ pub fn tick() {
     pad::BLOCK_GAME.store(screen != overlay::SCREEN_NONE, Ordering::Relaxed);
     pad::MENU_PROPIO.store(!d.libre, Ordering::Relaxed);
     pad::SELECT_PROPIO.store(d.libre, Ordering::Relaxed);
+    super::LIBRE.store(d.libre, Ordering::Relaxed);
     d.nav(pad::UI_BUTTONS.load(Ordering::Relaxed));
 }
 

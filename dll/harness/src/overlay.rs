@@ -354,13 +354,18 @@ impl ImguiRenderLoop for Overlay {
             self.draw_tira(ui);
             self.draw_aliados(ui);
             self.draw_caido(ui);
+            self.draw_libre_hint(ui);
             return;
         }
         let state = director::ui_state();
         // Tiempos para las animaciones: desde que se abrió la pantalla y desde el último cambio de selección.
         let (key, sel) = match &state {
             Some(UiState::Cards { cabecera, titulo, instruccion, selected, .. }) => (format!("c{cabecera}{titulo}{instruccion}"), *selected),
-            Some(UiState::Event { titulo, texto, selected, .. }) => (format!("e{titulo}{}", texto.len()), *selected),
+            Some(UiState::Event { titulo, texto, selected, modo, .. }) => (
+                // Menu screens update their right-hand text live (e.g. volume/language) without changing screens.
+                if *modo == evento::Modo::Menu { format!("em{titulo}") } else { format!("e{titulo}{}", texto.len()) },
+                *selected,
+            ),
             Some(UiState::Blessings { sel, .. }) => ("l".into(), *sel),
             Some(UiState::Titulo { selected, .. }) => ("t".into(), *selected),
             Some(UiState::Compendio { sel, .. }) => ("k".into(), *sel),
@@ -643,6 +648,17 @@ impl Overlay {
             })
             .unwrap_or_default();
         rogue_ui::tira::draw(ui, &items, 1.0 - self.cover);
+    }
+
+    /// Bottom button hint while the overlay is hidden for Elden Ring's native menu.
+    fn draw_libre_hint(&self, ui: &Ui) {
+        if !director::LIBRE.load(Ordering::Relaxed) {
+            return;
+        }
+        let Some(fonts) = &self.fonts else { return };
+        let lz = rogue_ui::estilo::Lienzo::new(ui);
+        let dl = ui.get_foreground_draw_list();
+        rogue_ui::estilo::ayuda_sobre_mundo(ui, &dl, fonts, &lz, &[("START", "Elden Ring menu"), ("SELECT", "Back to RogueRing")], 1.0);
     }
 
     /// Fondo de una pantalla de carga: el arte a pantalla completa (recortado, sin bandas) y oscurecido
