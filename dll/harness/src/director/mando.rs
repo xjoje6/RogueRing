@@ -46,61 +46,63 @@ impl Director {
             play_se(Se::Back);
             return;
         }
-        // Personajes: izquierda/derecha cambian de personaje, arriba/abajo de arma, LB/RB de apariencia, X
-        // de invocación; B vuelve.
-        if let Phase::Personajes { idx } = self.phase {
+        // Characters screen: Up/Down switches character, Left/Right browses weapons, LB/RB outfits,
+        // X summons (locked items can be previewed without equipping); B restores equipped gear and exits.
+        if let Phase::Personajes { idx, mut arma, mut apariencia, mut invocacion } = self.phase {
             let n = self.chars.len().max(1);
             let mut nidx = idx;
-            if pressed & 0x0004 != 0 {
+            if pressed & 0x0001 != 0 {
                 nidx = (idx + n - 1) % n;
             }
-            if pressed & 0x0008 != 0 {
+            if pressed & 0x0002 != 0 {
                 nidx = (idx + 1) % n;
             }
             if nidx != idx {
                 play_se(Se::Cursor);
-                self.phase = Phase::Personajes { idx: nidx };
+                let (a_eq, ap_eq, inv_eq) = self.indices_personaje(nidx);
+                self.phase = Phase::Personajes { idx: nidx, arma: a_eq, apariencia: ap_eq, invocacion: inv_eq };
                 let m = self.probar_personaje(nidx);
                 crate::log(&format!("personajes: {m}"));
-            } else if pressed & 0x0003 != 0
+            } else if pressed & 0x000C != 0
                 && let Some(c) = self.chars.get(idx).cloned()
+                && !c.armas.is_empty()
             {
-                // Solo las desbloqueadas; las demás se ven con su candado.
-                let v = self.victorias(&c);
-                let libres: Vec<usize> = (0..c.armas.len()).filter(|&k| c.arma_libre(k, v)).collect();
-                let k = libres.len().max(1);
-                let elegida = self.arma_de(&c);
-                let actual = libres.iter().position(|&i| c.armas[i] == elegida).unwrap_or(0);
-                let nueva = if pressed & 0x0001 != 0 { (actual + k - 1) % k } else { (actual + 1) % k };
-                let nueva = libres.get(nueva).copied().unwrap_or(0);
-                if c.armas.get(nueva).is_some_and(|&a| a != elegida) {
+                let k = c.armas.len();
+                let nueva = if pressed & 0x0004 != 0 { (arma + k - 1) % k } else { (arma + 1) % k };
+                if nueva != arma {
+                    arma = nueva;
                     play_se(Se::Cursor);
-                    self.perfil.armas.insert(c.id.clone(), c.armas[nueva]);
-                    self.perfil.save(&self.root.join("runtime").join("perfil.json"));
-                    let m = self.probar_personaje(idx);
+                    let v = self.victorias(&c);
+                    if c.arma_libre(arma, v) {
+                        self.perfil.armas.insert(c.id.clone(), c.armas[arma]);
+                        self.perfil.save(&self.root.join("runtime").join("perfil.json"));
+                    }
+                    self.phase = Phase::Personajes { idx, arma, apariencia, invocacion };
+                    let m = self.probar_personaje_preview(idx, arma, apariencia);
                     crate::log(&format!("personajes: {m}"));
                 }
             }
             if nidx == idx
                 && pressed & 0x0300 != 0
                 && let Some(c) = self.chars.get(idx).cloned()
+                && !c.apariencias.is_empty()
             {
-                // La de siempre (None) y las desbloqueadas.
-                let v = self.victorias(&c);
-                let mut libres: Vec<Option<String>> = vec![None];
-                libres.extend(c.apariencias.iter().filter(|a| v >= a.victorias).map(|a| Some(a.id.clone())));
-                let actual = self.perfil.apariencias.get(&c.id).cloned();
-                let i = libres.iter().position(|x| *x == actual).unwrap_or(0);
-                let k = libres.len();
-                let nueva = libres[if pressed & 0x0100 != 0 { (i + k - 1) % k } else { (i + 1) % k }].clone();
-                if nueva != actual {
+                let k = 1 + c.apariencias.len();
+                let nueva = if pressed & 0x0100 != 0 { (apariencia + k - 1) % k } else { (apariencia + 1) % k };
+                if nueva != apariencia {
+                    apariencia = nueva;
                     play_se(Se::Cursor);
-                    match nueva {
-                        Some(id) => self.perfil.apariencias.insert(c.id.clone(), id),
-                        None => self.perfil.apariencias.remove(&c.id),
-                    };
-                    self.perfil.save(&self.root.join("runtime").join("perfil.json"));
-                    let m = self.probar_personaje(idx);
+                    let v = self.victorias(&c);
+                    let libre = apariencia == 0 || c.apariencias.get(apariencia - 1).is_some_and(|a| v >= a.victorias);
+                    if libre {
+                        match apariencia.checked_sub(1).and_then(|i| c.apariencias.get(i)) {
+                            Some(a) => self.perfil.apariencias.insert(c.id.clone(), a.id.clone()),
+                            None => self.perfil.apariencias.remove(&c.id),
+                        };
+                        self.perfil.save(&self.root.join("runtime").join("perfil.json"));
+                    }
+                    self.phase = Phase::Personajes { idx, arma, apariencia, invocacion };
+                    let m = self.probar_personaje_preview(idx, arma, apariencia);
                     crate::log(&format!("personajes: {m}"));
                 }
             }
@@ -109,21 +111,23 @@ impl Director {
                 && let Some(c) = self.chars.get(idx).cloned()
                 && c.invocaciones.len() > 1
             {
-                // Solo las desbloqueadas, como las armas.
-                let v = self.victorias(&c);
-                let libres: Vec<usize> = (0..c.invocaciones.len()).filter(|&k| v >= CharacterDef::victorias_para(k)).collect();
-                let actual = c.invocacion(self.perfil.invocaciones.get(&c.id).map(String::as_str), v).map(|i| i.id.clone());
-                let i = libres.iter().position(|&k| Some(&c.invocaciones[k].id) == actual.as_ref()).unwrap_or(0);
-                let nueva = &c.invocaciones[libres[(i + 1) % libres.len()]];
-                if Some(&nueva.id) != actual.as_ref() {
+                let k = c.invocaciones.len();
+                let nueva = (invocacion + 1) % k;
+                if nueva != invocacion {
+                    invocacion = nueva;
                     play_se(Se::Cursor);
-                    self.perfil.invocaciones.insert(c.id.clone(), nueva.id.clone());
-                    self.perfil.save(&self.root.join("runtime").join("perfil.json"));
-                    crate::log(&format!("personajes: {} invoca {}", c.nombre, nueva.nombre));
+                    let v = self.victorias(&c);
+                    if v >= CharacterDef::victorias_para(invocacion) {
+                        self.perfil.invocaciones.insert(c.id.clone(), c.invocaciones[invocacion].id.clone());
+                        self.perfil.save(&self.root.join("runtime").join("perfil.json"));
+                        crate::log(&format!("personajes: {} invoca {}", c.nombre, c.invocaciones[invocacion].nombre));
+                    }
+                    self.phase = Phase::Personajes { idx, arma, apariencia, invocacion };
                 }
             }
             if b {
                 play_se(Se::Back);
+                let _ = self.probar_personaje(idx);
                 self.phase = Phase::MainMenu;
                 self.sel = self.menu_opciones().iter().position(|o| o.3 == Menu::Personajes).unwrap_or(0);
             }

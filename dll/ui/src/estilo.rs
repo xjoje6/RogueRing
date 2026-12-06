@@ -356,16 +356,51 @@ pub fn ayuda_en(ui: &Ui, dl: &imgui::DrawListMut, fonts: &Fonts, lz: &Lienzo, x:
     ayuda_dibujar(ui, dl, fonts, lz, x, items, a, false);
 }
 
+/// Draws crisp vector arrow pairs inside a directional button badge ("<>" or "^v").
+fn ayuda_flechas(dl: &imgui::DrawListMut, cx: f32, cy: f32, lz: &Lienzo, horizontal: bool, col: ImColor32) {
+    let t = lz.d(1.8).max(1.0);
+    if horizontal {
+        // Left arrow and right arrow side-by-side.
+        let s0 = lz.d(2.5);
+        let s1 = lz.d(10.0);
+        let tip = lz.d(15.0);
+        let base = lz.d(9.5);
+        let hw = lz.d(4.4);
+        dl.add_line([cx - s0, cy], [cx - s1, cy], col).thickness(t).build();
+        dl.add_triangle([cx - tip, cy], [cx - base, cy - hw], [cx - base, cy + hw], col).filled(true).build();
+        dl.add_line([cx + s0, cy], [cx + s1, cy], col).thickness(t).build();
+        dl.add_triangle([cx + tip, cy], [cx + base, cy - hw], [cx + base, cy + hw], col).filled(true).build();
+    } else {
+        // Up arrow and down arrow side-by-side for full vertical legibility.
+        let dx = lz.d(6.5);
+        let tail = lz.d(7.0);
+        let tip = lz.d(7.5);
+        let base = lz.d(2.0);
+        let hw = lz.d(4.2);
+        let ux = cx - dx;
+        dl.add_line([ux, cy + tail], [ux, cy - base], col).thickness(t).build();
+        dl.add_triangle([ux, cy - tip], [ux - hw, cy - base], [ux + hw, cy - base], col).filled(true).build();
+        let rx = cx + dx;
+        dl.add_line([rx, cy - tail], [rx, cy + base], col).thickness(t).build();
+        dl.add_triangle([rx, cy + tip], [rx - hw, cy + base], [rx + hw, cy + base], col).filled(true).build();
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn ayuda_dibujar(ui: &Ui, dl: &imgui::DrawListMut, fonts: &Fonts, lz: &Lienzo, x: Option<f32>, items: &[(&str, &str)], a: f32, fondo: bool) {
     let y = lz.h - lz.d(84.0);
     let r = lz.d(14.0);
     let gap = lz.d(36.0);
     let etiquetas: Vec<String> = items.iter().map(|(_, l)| rogue_core::idioma::td(l)).collect();
+    let badge_w = |b: &str| match b {
+        "<>" => lz.d(46.0),
+        "^v" => lz.d(42.0),
+        _ => (2.0 * r).max(ancho(ui, fonts.caption, b) + lz.d(18.0)),
+    };
     let total: f32 = items
         .iter()
         .zip(&etiquetas)
-        .map(|((b, _), l)| 2.0 * r.max(ancho(ui, fonts.caption, b) / 2.0 + lz.d(5.0)) + lz.d(10.0) + ancho(ui, fonts.nota, l))
+        .map(|((b, _), l)| badge_w(b) + lz.d(10.0) + ancho(ui, fonts.nota, l))
         .sum::<f32>()
         + gap * (items.len().saturating_sub(1)) as f32;
     let mut x = x.unwrap_or(lz.derecha() - lz.d(105.0) - total);
@@ -373,16 +408,22 @@ fn ayuda_dibujar(ui: &Ui, dl: &imgui::DrawListMut, fonts: &Fonts, lz: &Lienzo, x
         dl.add_rect([x - lz.d(28.0), y - lz.d(16.0)], [x + total + lz.d(28.0), y + lz.d(50.0)], c(FONDO, 0.82 * a)).filled(true).build();
     }
     for ((b, _), l) in items.iter().zip(&etiquetas) {
-        let bw = ancho(ui, fonts.caption, b);
-        let rr = r.max(bw / 2.0 + lz.d(5.0));
-        let cp = [x + rr, y + lz.d(15.0)];
-        dl.add_circle(cp, rr, c(APAGADA, a)).thickness(lz.d(1.5)).num_segments(24).build();
-        {
+        let w = badge_w(b);
+        let cy = y + lz.d(15.0);
+        // Single-character buttons stay circular; wider labels and arrow pairs use a fixed-height pill.
+        if (w - 2.0 * r).abs() < 0.5 {
+            dl.add_circle([x + r, cy], r, c(APAGADA, a)).thickness(lz.d(1.5)).num_segments(24).build();
+        } else {
+            dl.add_rect([x, cy - r], [x + w, cy + r], c(APAGADA, a)).rounding(r).thickness(lz.d(1.5)).build();
+        }
+        if *b == "<>" || *b == "^v" {
+            ayuda_flechas(dl, x + w / 2.0, cy, lz, *b == "<>", c(APAGADA, a));
+        } else {
             let _f = ui.push_font(fonts.caption);
             let sz = ui.calc_text_size(b);
-            dl.add_text([cp[0] - sz[0] / 2.0, cp[1] - sz[1] / 2.0 - lz.d(1.0)], c(APAGADA, a), b);
+            dl.add_text([x + (w - sz[0]) / 2.0, cy - sz[1] / 2.0 - lz.d(1.0)], c(APAGADA, a), b);
         }
-        x += 2.0 * rr + lz.d(10.0);
+        x += w + lz.d(10.0);
         texto(ui, dl, fonts.nota, [x, y], c(APAGADA, a), l);
         x += ancho(ui, fonts.nota, l) + gap;
     }

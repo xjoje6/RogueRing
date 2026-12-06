@@ -621,7 +621,8 @@ impl Director {
                         "compendio".into()
                     }
                     Some(Menu::Personajes) => {
-                        self.phase = Phase::Personajes { idx: 0 };
+                        let (arma, apariencia, invocacion) = self.indices_personaje(0);
+                        self.phase = Phase::Personajes { idx: 0, arma, apariencia, invocacion };
                         self.probar_personaje(0)
                     }
                     Some(Menu::Coop) => {
