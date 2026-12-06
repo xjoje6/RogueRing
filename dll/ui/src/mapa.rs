@@ -296,6 +296,8 @@ pub fn draw(ui: &Ui, v: &MapView, tex: &MapTextures, fonts: &super::Fonts, time:
     }
 
     // Nodos.
+    let mut disponibles: Vec<(i32, i32)> = v.nodes.iter().filter(|n| n.state == NodeState::Available).map(|n| (n.col, n.row)).collect();
+    disponibles.sort_by_key(|p| p.0);
     let pulse = 0.5 + 0.5 * (time * 3.0).sin();
     let blanco = |al: f32| ImColor32::from_rgba(255, 255, 255, (al.clamp(0.0, 1.0) * 255.0) as u8);
     for n in &v.nodes {
@@ -329,6 +331,11 @@ pub fn draw(ui: &Ui, v: &MapView, tex: &MapTextures, fonts: &super::Fonts, time:
             if v.selected == Some((n.col, n.row)) {
                 cursor_mapa(&dl, tex, p, rb * 1.25, time, k);
             }
+            if n.state == NodeState::Available
+                && let Some(idx) = disponibles.iter().position(|&d| d == (n.col, n.row))
+            {
+                estilo::hit_circle(p, rb * 1.15, estilo::HitTarget::Item(idx));
+            }
             continue;
         }
         let (alpha, half) = match n.state {
@@ -341,6 +348,9 @@ pub fn draw(ui: &Ui, v: &MapView, tex: &MapTextures, fonts: &super::Fonts, time:
         }
         if n.state == NodeState::Available {
             dl.add_circle(p, r + lz.d(8.0) + lz.d(3.0) * pulse, c(TINTA_MAPA, (0.35 + 0.35 * pulse) * k)).thickness(lz.d(1.6)).num_segments(32).build();
+            if let Some(idx) = disponibles.iter().position(|&d| d == (n.col, n.row)) {
+                estilo::hit_circle(p, r + lz.d(14.0), estilo::HitTarget::Item(idx));
+            }
         }
         if v.selected == Some((n.col, n.row)) {
             cursor_mapa(&dl, tex, p, r * 1.9, time, k);

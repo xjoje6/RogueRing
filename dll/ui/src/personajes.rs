@@ -47,7 +47,13 @@ pub fn draw(ui: &Ui, v: &PersonajesView, tex: &MapTextures, fonts: &Fonts) {
     let k = adorno::ease_out(v.t_sel / 0.25);
     estilo::texto(ui, &dl, fonts.grande, [x, top - lz.d(6.0)], c(TINTA, k * a0), &v.nombre);
     let nw = estilo::ancho(ui, fonts.grande, &v.nombre);
-    estilo::texto(ui, &dl, fonts.nota, [x + nw + lz.d(22.0), top + lz.d(14.0)], c(TENUE, a0), &format!("{} / {}", v.idx + 1, v.total));
+    let cnt_x = x + nw + lz.d(22.0);
+    let cnt_txt = format!("{} / {}", v.idx + 1, v.total);
+    let cnt_w = estilo::ancho(ui, fonts.nota, &cnt_txt);
+    estilo::texto(ui, &dl, fonts.nota, [cnt_x, top + lz.d(14.0)], c(TENUE, a0), &cnt_txt);
+    // Allow clicking left/right of the counter or character name to cycle characters with mouse.
+    estilo::hit_rect([x, top - lz.d(6.0), cnt_x + cnt_w / 2.0, top + lz.d(54.0)], estilo::HitTarget::CharStep(-1));
+    estilo::hit_rect([cnt_x + cnt_w / 2.0, top - lz.d(6.0), cnt_x + cnt_w + lz.d(36.0), top + lz.d(54.0)], estilo::HitTarget::CharStep(1));
     let y = estilo::parrafo(ui, &dl, fonts.nota, [x, top + lz.d(66.0)], lz.d(540.0), lz.d(32.0), c(ORO, a0), &v.lema, 2);
     estilo::parrafo(ui, &dl, fonts.texto, [x, y + lz.d(8.0)], lz.d(540.0), lz.d(38.0), c(TINTA, a0), &v.pasiva, 4);
 
@@ -66,6 +72,7 @@ pub fn draw(ui: &Ui, v: &PersonajesView, tex: &MapTextures, fonts: &Fonts) {
         }
         let luz = if candado.is_some() { 0.4 } else if sel { 1.0 } else { 0.7 };
         estilo::marco_icono(&dl, &tex.menu, *icon, mx, my, marco, luz, a);
+        estilo::hit_rect([mx, my, mx + estilo::ancho_marco(marco), my + marco], estilo::HitTarget::CharWeapon(i));
     }
     if let Some((nombre, tipo, candado, _)) = v.armas.get(v.arma_sel) {
         let ny = top + lz.d(48.0) + marco + lz.d(22.0);
@@ -79,10 +86,11 @@ pub fn draw(ui: &Ui, v: &PersonajesView, tex: &MapTextures, fonts: &Fonts) {
 
     // Invocaciones y apariencias, en columnas: la elegida en claro con su marca; las bloqueadas,
     // apagadas y con lo que falta debajo.
-    let lista = |x: f32, titulo: &str, items: &[(String, Option<String>)], elegido: usize| {
+    let lista = |x: f32, titulo: &str, items: &[(String, Option<String>)], elegido: usize, es_apariencia: bool| {
         estilo::texto(ui, &dl, fonts.nota, [x, top], c(TENUE, a0), titulo);
         let mut y = top + lz.d(46.0);
         for (i, (nombre, candado)) in items.iter().enumerate() {
+            let row_y = y;
             let sel = i == elegido;
             let luz = if candado.is_some() { 0.45 } else { 1.0 };
             if sel {
@@ -96,16 +104,18 @@ pub fn draw(ui: &Ui, v: &PersonajesView, tex: &MapTextures, fonts: &Fonts) {
                 estilo::texto(ui, &dl, fonts.caption, [x + lz.d(20.0), y - lz.d(2.0)], c(SANGRE, a0 * 0.8), &k);
                 y += lz.d(26.0);
             }
+            let target = if es_apariencia { estilo::HitTarget::CharAppearance(i) } else { estilo::HitTarget::CharSummon(i) };
+            estilo::hit_rect([x, row_y, x + lz.d(350.0), y], target);
             y += lz.d(6.0);
         }
     };
     let mut cx = lz.x(1190.0);
     if !v.invocaciones.is_empty() {
-        lista(cx, t("Summon"), &v.invocaciones, v.invocacion_sel);
+        lista(cx, t("Summon"), &v.invocaciones, v.invocacion_sel, false);
         cx += lz.d(370.0);
     }
     if v.apariencias.len() > 1 {
-        lista(cx, t("Appearance"), &v.apariencias, v.apariencia_sel);
+        lista(cx, t("Appearance"), &v.apariencias, v.apariencia_sel, true);
     }
 
     let mut ayuda = vec![("<>", "Character"), ("^v", "Weapon")];

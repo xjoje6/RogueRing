@@ -3,11 +3,171 @@
 //! barra de selección; ficha con el marco octogonal y el filete) y la ayuda de botones abajo a la
 //! derecha. Coordenadas de diseño en 1920x1080, dentro de una caja 16:9 centrada.
 
-use imgui::{FontId, ImColor32, TextureId, Ui};
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use imgui::{FontId, ImColor32, MouseButton, TextureId, Ui};
 
 use crate::adorno::{self, MenuTex};
 use crate::cartas::wrap;
 use crate::Fonts;
+
+static MODO_TECLADO: AtomicBool = AtomicBool::new(false);
+
+/// Switches button prompt rendering between gamepad and keyboard/mouse labels.
+pub fn set_modo_teclado(kb: bool) {
+    MODO_TECLADO.store(kb, Ordering::Relaxed);
+}
+
+pub fn modo_teclado() -> bool {
+    MODO_TECLADO.load(Ordering::Relaxed)
+}
+
+/// Interactive element hit by the mouse pointer during a screen draw pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HitTarget {
+    /// Primary selectable row, card, map node, grid cell, or graph node.
+    Item(usize),
+    /// Bottom-bar hint button mapped to an XInput button bitmask.
+    Hint(u16),
+    /// Characters screen specific targets.
+    CharWeapon(usize),
+    CharAppearance(usize),
+    CharSummon(usize),
+    CharStep(i8),
+}
+
+/// Mouse interaction summary collected during one UI frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MouseHit {
+    pub hover: Option<HitTarget>,
+    pub click: Option<HitTarget>,
+    pub right_click: bool,
+    pub wheel: i8,
+}
+
+#[derive(Clone, Copy, Default)]
+struct MouseFrame {
+    active: bool,
+    pos: [f32; 2],
+    moved: bool,
+    left_click: bool,
+    hit: MouseHit,
+}
+
+thread_local! {
+    static MOUSE: RefCell<MouseFrame> = RefCell::new(MouseFrame::default());
+}
+
+/// Starts mouse hit-testing for the current rendered screen.
+pub fn begin_mouse_frame(ui: &Ui, moved: bool, active: bool) {
+    let io = ui.io();
+    let wheel = if !active {
+        0
+    } else if io.mouse_wheel > 0.1 {
+        -1
+    } else if io.mouse_wheel < -0.1 {
+        1
+    } else {
+        0
+    };
+    let right_click = active && ui.is_mouse_clicked(MouseButton::Right);
+    let left_click = active && ui.is_mouse_clicked(MouseButton::Left);
+    MOUSE.with(|m| {
+        *m.borrow_mut() = MouseFrame {
+            active,
+            pos: io.mouse_pos,
+            moved,
+            left_click,
+            hit: MouseHit { hover: None, click: None, right_click, wheel },
+        };
+    });
+}
+
+/// Returns and clears the mouse interaction collected during the frame.
+pub fn take_mouse_hit() -> MouseHit {
+    MOUSE.with(|m| {
+        let mut st = m.borrow_mut();
+        let hit = st.hit;
+        *st = MouseFrame::default();
+        hit
+    })
+}
+
+/// Registers a rectangular interactive hit zone; returns true if currently hovered.
+pub fn hit_rect(rect: [f32; 4], target: HitTarget) -> bool {
+    MOUSE.with(|m| {
+        let mut st = m.borrow_mut();
+        if !st.active {
+            return false;
+        }
+        let [px, py] = st.pos;
+        let inside = px >= rect[0] && px <= rect[2] && py >= rect[1] && py <= rect[3];
+        if inside {
+            if st.moved {
+                st.hit.hover = Some(target);
+            }
+            if st.left_click {
+                st.hit.click = Some(target);
+            }
+        }
+        inside
+    })
+}
+
+/// Registers a circular interactive hit zone; returns true if currently hovered.
+pub fn hit_circle(center: [f32; 2], radius: f32, target: HitTarget) -> bool {
+    MOUSE.with(|m| {
+        let mut st = m.borrow_mut();
+        if !st.active {
+            return false;
+        }
+        let dx = st.pos[0] - center[0];
+        let dy = st.pos[1] - center[1];
+        let inside = dx * dx + dy * dy <= radius * radius;
+        if inside {
+            if st.moved {
+                st.hit.hover = Some(target);
+            }
+            if st.left_click {
+                st.hit.click = Some(target);
+            }
+        }
+        inside
+    })
+}
+
+/// Draws a crisp ivory pointer cursor with a uniform dark border when the OS cursor is hidden.
+/// Computes rows directly in screen pixels so diagonal edges stay 100% uniform at any resolution (1080p, 1440p, 4K).
+pub fn draw_cursor(ui: &Ui, pos: [f32; 2]) {
+    let s = (ui.io().display_size[1] / 1080.0).max(0.5);
+    let dl = ui.get_foreground_draw_list();
+    let (x, y) = (pos[0].round(), pos[1].round());
+    let outline = ImColor32::from_rgba(12, 11, 9, 245);
+    let fill = c(CLARA, 1.0);
+    let h = (20.0 * s).round().max(16.0) as i32;
+    let b = if s >= 1.75 { 2 } else { 1 };
+    let mid = h * 70 / 100;
+    for r in 0..h {
+        let (oe, fe) = if r <= mid {
+            let oe = if r > mid - b { mid + b - 1 } else { r + b };
+            let fe = if r > mid - b { (h - r - b).max(0) } else { (oe - b).max(0) };
+            (oe, fe)
+        } else {
+            let oe = h - r;
+            let fe = (oe - b).max(0);
+            (oe, fe)
+        };
+        let y0 = y + r as f32;
+        let y1 = y0 + 1.0;
+        if oe > 0 {
+            dl.add_rect([x, y0], [x + oe as f32, y1], outline).filled(true).build();
+        }
+        if fe > b {
+            dl.add_rect([x + b as f32, y0], [x + fe as f32, y1], fill).filled(true).build();
+        }
+    }
+}
 
 pub const FONDO: [u8; 3] = [12, 11, 9];
 pub const TINTA: [u8; 3] = [227, 215, 185];
@@ -356,16 +516,85 @@ pub fn ayuda_en(ui: &Ui, dl: &imgui::DrawListMut, fonts: &Fonts, lz: &Lienzo, x:
     ayuda_dibujar(ui, dl, fonts, lz, x, items, a, false);
 }
 
+fn etiqueta_boton(b: &str) -> &str {
+    if !modo_teclado() {
+        return b;
+    }
+    match b {
+        "A" => "Enter",
+        "B" => "Esc",
+        "X" => "F",
+        "Y" => "Tab",
+        "LB/RB" => "Q/E",
+        "LB" => "Q",
+        "RB" => "E",
+        "START" => "Esc",
+        "SELECT" => "Tab",
+        "+" => "<>",
+        _ => b,
+    }
+}
+
+fn hint_masks(b: &str) -> Option<(u16, u16)> {
+    match b {
+        "A" => Some((0x1000, 0x1000)),
+        "B" => Some((0x2000, 0x2000)),
+        "X" => Some((0x4000, 0x4000)),
+        "Y" => Some((0x8000, 0x8000)),
+        "LB" => Some((0x0100, 0x0100)),
+        "RB" => Some((0x0200, 0x0200)),
+        "LB/RB" => Some((0x0100, 0x0200)),
+        "START" => Some((0x0010, 0x0010)),
+        "SELECT" => Some((0x0020, 0x0020)),
+        "<>" | "+" => Some((0x0004, 0x0008)),
+        "^v" => Some((0x0001, 0x0002)),
+        _ => None,
+    }
+}
+
+/// Draws crisp vector arrow pairs inside a directional button badge ("<>" or "^v").
+fn ayuda_flechas(dl: &imgui::DrawListMut, cx: f32, cy: f32, lz: &Lienzo, horizontal: bool, col: ImColor32) {
+    let t = lz.d(1.8).max(1.0);
+    if horizontal {
+        let s0 = lz.d(2.5);
+        let s1 = lz.d(10.0);
+        let tip = lz.d(15.0);
+        let base = lz.d(9.5);
+        let hw = lz.d(4.4);
+        dl.add_line([cx - s0, cy], [cx - s1, cy], col).thickness(t).build();
+        dl.add_triangle([cx - tip, cy], [cx - base, cy - hw], [cx - base, cy + hw], col).filled(true).build();
+        dl.add_line([cx + s0, cy], [cx + s1, cy], col).thickness(t).build();
+        dl.add_triangle([cx + tip, cy], [cx + base, cy - hw], [cx + base, cy + hw], col).filled(true).build();
+    } else {
+        let dx = lz.d(6.5);
+        let tail = lz.d(7.0);
+        let tip = lz.d(7.5);
+        let base = lz.d(2.0);
+        let hw = lz.d(4.2);
+        let ux = cx - dx;
+        dl.add_line([ux, cy + tail], [ux, cy - base], col).thickness(t).build();
+        dl.add_triangle([ux, cy - tip], [ux - hw, cy - base], [ux + hw, cy - base], col).filled(true).build();
+        let rx = cx + dx;
+        dl.add_line([rx, cy - tail], [rx, cy + base], col).thickness(t).build();
+        dl.add_triangle([rx, cy + tip], [rx - hw, cy + base], [rx + hw, cy + base], col).filled(true).build();
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn ayuda_dibujar(ui: &Ui, dl: &imgui::DrawListMut, fonts: &Fonts, lz: &Lienzo, x: Option<f32>, items: &[(&str, &str)], a: f32, fondo: bool) {
     let y = lz.h - lz.d(84.0);
     let r = lz.d(14.0);
     let gap = lz.d(36.0);
     let etiquetas: Vec<String> = items.iter().map(|(_, l)| rogue_core::idioma::td(l)).collect();
+    let badge_w = |b: &str| match etiqueta_boton(b) {
+        "<>" => lz.d(46.0),
+        "^v" => lz.d(42.0),
+        disp => (2.0 * r).max(ancho(ui, fonts.caption, disp) + lz.d(18.0)),
+    };
     let total: f32 = items
         .iter()
         .zip(&etiquetas)
-        .map(|((b, _), l)| 2.0 * r.max(ancho(ui, fonts.caption, b) / 2.0 + lz.d(5.0)) + lz.d(10.0) + ancho(ui, fonts.nota, l))
+        .map(|((b, _), l)| badge_w(b) + lz.d(10.0) + ancho(ui, fonts.nota, l))
         .sum::<f32>()
         + gap * (items.len().saturating_sub(1)) as f32;
     let mut x = x.unwrap_or(lz.derecha() - lz.d(105.0) - total);
@@ -373,17 +602,40 @@ fn ayuda_dibujar(ui: &Ui, dl: &imgui::DrawListMut, fonts: &Fonts, lz: &Lienzo, x
         dl.add_rect([x - lz.d(28.0), y - lz.d(16.0)], [x + total + lz.d(28.0), y + lz.d(50.0)], c(FONDO, 0.82 * a)).filled(true).build();
     }
     for ((b, _), l) in items.iter().zip(&etiquetas) {
-        let bw = ancho(ui, fonts.caption, b);
-        let rr = r.max(bw / 2.0 + lz.d(5.0));
-        let cp = [x + rr, y + lz.d(15.0)];
-        dl.add_circle(cp, rr, c(APAGADA, a)).thickness(lz.d(1.5)).num_segments(24).build();
-        {
-            let _f = ui.push_font(fonts.caption);
-            let sz = ui.calc_text_size(b);
-            dl.add_text([cp[0] - sz[0] / 2.0, cp[1] - sz[1] / 2.0 - lz.d(1.0)], c(APAGADA, a), b);
+        let disp = etiqueta_boton(b);
+        let w = badge_w(b);
+        let lw = ancho(ui, fonts.nota, l);
+        let item_w = w + lz.d(10.0) + lw;
+        let cy = y + lz.d(15.0);
+        let hovered = if let Some((left_mask, right_mask)) = hint_masks(b) {
+            let rect = [x - lz.d(6.0), cy - r - lz.d(4.0), x + item_w + lz.d(6.0), cy + r + lz.d(4.0)];
+            if left_mask != right_mask {
+                let mid = x + w / 2.0;
+                let h_l = hit_rect([rect[0], rect[1], mid, rect[3]], HitTarget::Hint(left_mask));
+                let h_r = hit_rect([mid, rect[1], rect[2], rect[3]], HitTarget::Hint(right_mask));
+                h_l || h_r
+            } else {
+                hit_rect(rect, HitTarget::Hint(left_mask))
+            }
+        } else {
+            false
+        };
+        let col = c(if hovered { CLARA } else { APAGADA }, a);
+        // Single-character buttons stay circular; wider labels and arrow pairs use a fixed-height pill.
+        if (w - 2.0 * r).abs() < 0.5 {
+            dl.add_circle([x + r, cy], r, col).thickness(lz.d(1.5)).num_segments(24).build();
+        } else {
+            dl.add_rect([x, cy - r], [x + w, cy + r], col).rounding(r).thickness(lz.d(1.5)).build();
         }
-        x += 2.0 * rr + lz.d(10.0);
-        texto(ui, dl, fonts.nota, [x, y], c(APAGADA, a), l);
-        x += ancho(ui, fonts.nota, l) + gap;
+        if disp == "<>" || disp == "^v" {
+            ayuda_flechas(dl, x + w / 2.0, cy, lz, disp == "<>", col);
+        } else {
+            let _f = ui.push_font(fonts.caption);
+            let sz = ui.calc_text_size(disp);
+            dl.add_text([x + (w - sz[0]) / 2.0, cy - sz[1] / 2.0 - lz.d(1.0)], col, disp);
+        }
+        x += w + lz.d(10.0);
+        texto(ui, dl, fonts.nota, [x, y], col, l);
+        x += lw + gap;
     }
 }

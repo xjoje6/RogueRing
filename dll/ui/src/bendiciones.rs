@@ -87,6 +87,9 @@ fn rejilla(dl: &imgui::DrawListMut, tex: &MapTextures, lz: &estilo::Lienzo, x: f
             _ => adorno::white(a),
         };
         estilo::casilla(dl, &tex.menu, it.and_then(|c| c.icon), cx, cy, lado, col_icono, a);
+        if it.is_some() {
+            estilo::hit_rect([cx, cy, cx + lado, cy + lado], estilo::HitTarget::Item(i));
+        }
         if it.is_some_and(|c| c.maldita) {
             let m = lado * 0.18;
             dl.add_line([cx + m, cy + lado - m], [cx + lado - m, cy + lado - m], c(SANGRE, a)).thickness(lz.d(3.0)).build();
