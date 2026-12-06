@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Instant;
 
-use hudhook::imgui::{Context, TextureId, Ui};
-use hudhook::{ImguiRenderLoop, RenderContext};
+use hudhook::imgui::{Context, Io, MouseButton, TextureId, Ui};
+use hudhook::{ImguiRenderLoop, MessageFilter, RenderContext};
 use rogue_ui::{Fonts, bendiciones, cartas, evento, fin, jefe, mapa};
 
 use crate::director::{self, UiState};
@@ -67,6 +67,8 @@ pub struct Overlay {
     telon_desde: Instant,
     /// Estado animado de la barra del boss.
     bar: BarAnim,
+    /// Last pointer position for detecting real mouse movement vs stationary cursor.
+    last_mouse: [f32; 2],
 }
 
 /// Tramo de daño reciente y número del golpe, como en la barra nativa.
@@ -107,6 +109,7 @@ impl Overlay {
             carga: 0,
             telon_desde: Instant::now(),
             bar: BarAnim::default(),
+            last_mouse: [-1.0, -1.0],
         }
     }
 
@@ -262,7 +265,16 @@ impl ImguiRenderLoop for Overlay {
         }
     }
 
+    fn message_filter(&self, _io: &Io) -> MessageFilter {
+        if SCREEN.load(Ordering::Relaxed) != SCREEN_NONE && !crate::arranque::TAPANDO.load(Ordering::Relaxed) {
+            MessageFilter::InputAll
+        } else {
+            MessageFilter::empty()
+        }
+    }
+
     fn render(&mut self, ui: &mut Ui) {
+        rogue_ui::estilo::set_modo_teclado(crate::pad::modo_teclado());
         // Arranque directo: tapa el título y la carga hasta la primera pantalla del mod.
         let tapando = crate::arranque::TAPANDO.load(Ordering::Relaxed);
         let telon = COVER.load(Ordering::Relaxed);
@@ -385,6 +397,22 @@ impl ImguiRenderLoop for Overlay {
         let tex =
             mapa::MapTextures { background: bg, background_size: bg_size, nodes: self.node_icons, menu: rogue_ui::adorno::MenuTex::from_slots(self.menu_tex) };
         let t = self.start.elapsed().as_secs_f32();
+        let mouse_pos = ui.io().mouse_pos;
+        let focused = crate::pad::game_has_focus();
+        let dist = if self.last_mouse[0] >= 0.0 {
+            (mouse_pos[0] - self.last_mouse[0]).hypot(mouse_pos[1] - self.last_mouse[1])
+        } else {
+            0.0
+        };
+        let mouse_moved = focused && dist > 1.5;
+        let mouse_active = focused
+            && (dist > 5.0 || ui.is_mouse_clicked(MouseButton::Left) || ui.is_mouse_clicked(MouseButton::Right) || ui.io().mouse_wheel.abs() > 0.1);
+        self.last_mouse = mouse_pos;
+        if mouse_active {
+            crate::pad::set_modo_teclado(true);
+            rogue_ui::estilo::set_modo_teclado(true);
+        }
+        rogue_ui::estilo::begin_mouse_frame(ui, mouse_moved, focused);
         match state {
             Some(UiState::Map { run, act_name, selected, relics, viales, arma, arma_nombre, invocacion, coop }) => {
                 let mut view = mapa::MapView::from_run(&run, &act_name, selected);
@@ -551,7 +579,41 @@ impl ImguiRenderLoop for Overlay {
             }
             _ => {}
         }
+        let hit = rogue_ui::estilo::take_mouse_hit();
+        if focused && let Ok(mut q) = director::MOUSE_ACTIONS.try_lock() {
+            if let Some(target) = hit.hover
+                && let rogue_ui::estilo::HitTarget::Item(idx) = target
+            {
+                q.push(director::MouseAction::Hover(idx));
+            }
+            if let Some(target) = hit.click {
+                let act = match target {
+                    rogue_ui::estilo::HitTarget::Item(idx) => director::MouseAction::Click(idx),
+                    rogue_ui::estilo::HitTarget::Hint(mask) => director::MouseAction::Button(mask),
+                    rogue_ui::estilo::HitTarget::CharWeapon(i) => director::MouseAction::CharWeapon(i),
+                    rogue_ui::estilo::HitTarget::CharAppearance(i) => director::MouseAction::CharAppearance(i),
+                    rogue_ui::estilo::HitTarget::CharSummon(i) => director::MouseAction::CharSummon(i),
+                    rogue_ui::estilo::HitTarget::CharStep(d) => director::MouseAction::CharStep(d),
+                };
+                q.push(act);
+            } else if hit.right_click {
+                q.push(director::MouseAction::RightClick);
+            }
+            if hit.wheel != 0 {
+                q.push(director::MouseAction::Scroll(hit.wheel));
+            }
+        }
+        if focused && crate::pad::modo_teclado() && !os_cursor_visible() {
+            rogue_ui::estilo::draw_cursor(ui, mouse_pos);
+        }
     }
+}
+
+/// True when Windows is currently displaying the OS mouse cursor (avoids drawing a duplicate cursor).
+fn os_cursor_visible() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{CURSOR_SHOWING, CURSORINFO, GetCursorInfo};
+    let mut ci = CURSORINFO { cbSize: std::mem::size_of::<CURSORINFO>() as u32, ..Default::default() };
+    unsafe { GetCursorInfo(&mut ci).is_ok() && ci.flags.0 & CURSOR_SHOWING.0 != 0 }
 }
 
 impl Overlay {

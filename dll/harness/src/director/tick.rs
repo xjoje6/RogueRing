@@ -882,10 +882,15 @@ pub fn tick() {
         *c = rival;
     }
     crate::set_player_locked((screen != overlay::SCREEN_NONE && d.sala.is_none()) || cover);
-    pad::BLOCK_GAME.store(screen != overlay::SCREEN_NONE, Ordering::Relaxed);
+    let menu_abierto = screen != overlay::SCREEN_NONE;
+    pad::BLOCK_GAME.store(menu_abierto, Ordering::Relaxed);
+    pad::set_free_cursor(menu_abierto && !d.libre && d.sala.is_none());
     pad::MENU_PROPIO.store(!d.libre, Ordering::Relaxed);
     pad::SELECT_PROPIO.store(d.libre, Ordering::Relaxed);
-    d.nav(pad::UI_BUTTONS.load(Ordering::Relaxed));
+    let esc_back = menu_abierto && (!matches!(d.phase, Phase::Map) || d.pausa.is_some() || d.show_list || d.show_compendio || d.menu_pruebas.is_some());
+    pad::ESC_IS_BACK.store(esc_back, Ordering::Relaxed);
+    d.nav(pad::ui_buttons());
+    d.nav_mouse();
 }
 
 /// Arranque: el menú principal del mod ya se ve y detrás no queda nada a medias (el viaje al centro y

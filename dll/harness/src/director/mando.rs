@@ -8,9 +8,13 @@ const A_TRAS_CAMBIO: Duration = Duration::from_millis(400);
 impl Director {
     /// Entrada del mando en las pantallas (flancos de subida de los botones).
     pub(super) fn nav(&mut self, buttons: u16) {
-        let sel_before = self.sel;
         let pressed = buttons & !self.last_buttons;
         self.last_buttons = buttons;
+        self.nav_pressed(pressed);
+    }
+
+    fn nav_pressed(&mut self, pressed: u16) {
+        let sel_before = self.sel;
         let (left, right, mut a, b) = (pressed & 0x0005 != 0, pressed & 0x000A != 0, pressed & 0x1000 != 0, pressed & 0x2000 != 0);
         // Pantalla recién cambiada: la A de ese momento era para la de antes (24-10: al invitado le
         // llevó el anfitrión a la selección de personaje mientras pulsaba A en el menú, y se le eligió uno).
@@ -345,6 +349,184 @@ impl Director {
             crate::log(&format!("mando: {msg}"));
         } else if b && self.sel != sel_before {
             play_se(Se::Back);
+        }
+    }
+
+    /// Processes queued mouse hover, click, and scroll actions from the overlay render loop.
+    pub(super) fn nav_mouse(&mut self) {
+        let actions = {
+            let Ok(mut q) = MOUSE_ACTIONS.try_lock() else { return };
+            if q.is_empty() {
+                return;
+            }
+            std::mem::take(&mut *q)
+        };
+        if self.sala.is_some() || self.libre {
+            return;
+        }
+        let pantalla = std::mem::discriminant(&self.phase);
+        if self.pantalla_vista.is_none_or(|(p, _)| p != pantalla) {
+            self.pantalla_vista = Some((pantalla, Instant::now()));
+        }
+        let click_ok = self.pantalla_vista.is_none_or(|(_, t)| t.elapsed() >= Duration::from_millis(200));
+        for act in actions {
+            match act {
+                MouseAction::Hover(idx) => {
+                    if self.ver_ascension || self.clave.is_some() || self.menu_pruebas.is_some() {
+                        continue;
+                    }
+                    if let Some(psel) = self.pausa {
+                        let n = self.pausa_opciones().len();
+                        if idx < n && psel != idx {
+                            self.pausa = Some(idx);
+                            play_se(Se::Cursor);
+                        }
+                    } else if self.show_compendio {
+                        let n = self.relics.reliquias.len();
+                        if idx < n && self.compendio_sel != idx {
+                            self.compendio_sel = idx;
+                            play_se(Se::Cursor);
+                        }
+                    } else if self.show_list {
+                        let n = self.run.as_ref().map(|r| r.relics.len()).unwrap_or(0);
+                        if idx < n && self.lista_sel != idx {
+                            self.lista_sel = idx;
+                            play_se(Se::Cursor);
+                        }
+                    } else if matches!(self.phase, Phase::Over { new_run: false, .. }) {
+                        let n = self.run.as_ref().map(|r| r.historia.len()).unwrap_or(0);
+                        if idx < n && self.over_sel != idx {
+                            self.over_sel = idx;
+                            play_se(Se::Cursor);
+                        }
+                    } else {
+                        let n = self.slots();
+                        if idx < n && self.sel != idx {
+                            self.sel = idx;
+                            play_se(Se::Cursor);
+                        }
+                    }
+                }
+                MouseAction::Click(idx) if click_ok => {
+                    if self.clave.is_some() || self.menu_pruebas.is_some() {
+                        continue;
+                    }
+                    if self.ver_ascension {
+                        self.nav_pressed(0x2000);
+                    } else if self.pausa.is_some() {
+                        let n = self.pausa_opciones().len();
+                        if idx < n {
+                            self.pausa = Some(idx);
+                            self.nav_pressed(0x1000);
+                        }
+                    } else if self.show_compendio {
+                        let n = self.relics.reliquias.len();
+                        if idx < n {
+                            self.compendio_sel = idx;
+                            if self.compendio_dar {
+                                self.nav_pressed(0x1000);
+                            }
+                        }
+                    } else if self.show_list {
+                        let n = self.run.as_ref().map(|r| r.relics.len()).unwrap_or(0);
+                        if idx < n {
+                            self.lista_sel = idx;
+                        }
+                    } else if matches!(self.phase, Phase::Over { new_run: false, .. }) {
+                        let n = self.run.as_ref().map(|r| r.historia.len()).unwrap_or(0);
+                        if idx < n {
+                            self.over_sel = idx;
+                        }
+                    } else if idx < self.slots() {
+                        self.sel = idx;
+                        self.nav_pressed(0x1000);
+                    }
+                }
+                MouseAction::RightClick if click_ok => {
+                    // Right-click acts as Back everywhere except the bare Map (avoids accidental pause).
+                    if !matches!(self.phase, Phase::Map) || self.show_list || self.pausa.is_some() || self.show_compendio || self.menu_pruebas.is_some() {
+                        self.nav_pressed(0x2000);
+                    }
+                }
+                MouseAction::Button(mask) if click_ok => {
+                    self.nav_pressed(mask);
+                }
+                MouseAction::CharStep(delta) if click_ok => {
+                    if let Phase::Personajes { idx } = self.phase {
+                        let n = self.chars.len().max(1);
+                        let nidx = if delta < 0 { (idx + n - 1) % n } else { (idx + 1) % n };
+                        if nidx != idx {
+                            play_se(Se::Cursor);
+                            self.phase = Phase::Personajes { idx: nidx };
+                            let m = self.probar_personaje(nidx);
+                            crate::log(&format!("personajes: {m}"));
+                        }
+                    }
+                }
+                MouseAction::CharWeapon(w_idx) if click_ok => {
+                    if let Phase::Personajes { idx } = self.phase
+                        && let Some(c) = self.chars.get(idx).cloned()
+                        && let Some(&arma) = c.armas.get(w_idx)
+                    {
+                        let v = self.victorias(&c);
+                        if c.arma_libre(w_idx, v) && self.arma_de(&c) != arma {
+                            play_se(Se::Cursor);
+                            self.perfil.armas.insert(c.id.clone(), arma);
+                            self.perfil.save(&self.root.join("runtime").join("perfil.json"));
+                            let m = self.probar_personaje(idx);
+                            crate::log(&format!("personajes: {m}"));
+                        }
+                    }
+                }
+                MouseAction::CharAppearance(ap_idx) if click_ok => {
+                    if let Phase::Personajes { idx } = self.phase
+                        && let Some(c) = self.chars.get(idx).cloned()
+                    {
+                        let v = self.victorias(&c);
+                        let actual = self.perfil.apariencias.get(&c.id).cloned();
+                        let nueva = if ap_idx == 0 {
+                            Some(None)
+                        } else {
+                            c.apariencias.get(ap_idx - 1).filter(|a| v >= a.victorias).map(|a| Some(a.id.clone()))
+                        };
+                        if let Some(nueva) = nueva
+                            && nueva != actual
+                        {
+                            play_se(Se::Cursor);
+                            match nueva {
+                                Some(id) => self.perfil.apariencias.insert(c.id.clone(), id),
+                                None => self.perfil.apariencias.remove(&c.id),
+                            };
+                            self.perfil.save(&self.root.join("runtime").join("perfil.json"));
+                            let m = self.probar_personaje(idx);
+                            crate::log(&format!("personajes: {m}"));
+                        }
+                    }
+                }
+                MouseAction::CharSummon(s_idx) if click_ok => {
+                    if let Phase::Personajes { idx } = self.phase
+                        && let Some(c) = self.chars.get(idx).cloned()
+                        && let Some(nueva) = c.invocaciones.get(s_idx)
+                    {
+                        let v = self.victorias(&c);
+                        let actual = c.invocacion(self.perfil.invocaciones.get(&c.id).map(String::as_str), v).map(|i| i.id.clone());
+                        if v >= CharacterDef::victorias_para(s_idx) && Some(&nueva.id) != actual.as_ref() {
+                            play_se(Se::Cursor);
+                            self.perfil.invocaciones.insert(c.id.clone(), nueva.id.clone());
+                            self.perfil.save(&self.root.join("runtime").join("perfil.json"));
+                            crate::log(&format!("personajes: {} invoca {}", c.nombre, nueva.nombre));
+                        }
+                    }
+                }
+                MouseAction::Scroll(delta) => {
+                    if matches!(self.phase, Phase::Personajes { .. }) {
+                        self.nav_pressed(if delta < 0 { 0x0004 } else { 0x0008 });
+                    } else {
+                        self.nav_pressed(if delta < 0 { 0x0001 } else { 0x0002 });
+                    }
+                }
+                _ => {}
+            }
         }
     }
 }

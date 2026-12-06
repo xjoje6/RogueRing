@@ -117,6 +117,8 @@ pub fn draw(ui: &Ui, dl: &imgui::DrawListMut, g: &RunGraph, area: [f32; 4], bott
         }
         let x = px(i);
         let y = py(nd.vida_min);
+        let half_w = if n > 1 { (step * 0.5).max(16.0 * s) } else { 40.0 * s };
+        crate::estilo::hit_rect([x - half_w, gy0 - 50.0 * s, x + half_w, gy1 + 50.0 * s], crate::estilo::HitTarget::Item(i));
         let muerte = nd.combate && nd.vida_min <= 0.0;
         let col = if muerte || nd.vida_min < 0.3 { BLOOD } else { GOLD };
         if nd.combate {

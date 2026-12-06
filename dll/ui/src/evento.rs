@@ -96,6 +96,7 @@ fn encuentro(ui: &Ui, v: &EventView, tex: &MapTextures, fonts: &Fonts) {
         if sel {
             estilo::barra_sel(&dl, &tex.menu, &lz, ox, oy - lz.d(6.0), ox + ow, oy + alto - lz.d(8.0), k_sel * a);
         }
+        estilo::hit_rect([ox, oy - lz.d(6.0), ox + ow, oy + alto], estilo::HitTarget::Item(i));
         estilo::texto(ui, &dl, fonts.opcion, [ox + lz.d(24.0), oy], c(if sel { CLARA } else { APAGADA }, a * luz), &o.texto);
         if !o.detalle.is_empty() {
             let d = estilo::ajustar(ui, fonts.nota, &o.detalle, ow - lz.d(30.0));
@@ -133,6 +134,7 @@ fn menu(ui: &Ui, v: &EventView, tex: &MapTextures, fonts: &Fonts) {
     for (i, o) in v.opciones.iter().enumerate() {
         let a = adorno::appear(v.t, i + 1);
         let alto = estilo::opcion(ui, &dl, fonts, &tex.menu, &lz, x - lz.d(24.0), y, ancho, &o.texto, &o.detalle, v.selected == i, o.apagada, k_sel, a);
+        estilo::hit_rect([x - lz.d(24.0), y - lz.d(6.0), x - lz.d(24.0) + ancho, y + alto], estilo::HitTarget::Item(i));
         y += alto + lz.d(26.0);
     }
     if v.modo == Modo::Menu && !v.texto.is_empty() {

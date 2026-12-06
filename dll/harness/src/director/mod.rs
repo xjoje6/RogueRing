@@ -724,6 +724,22 @@ pub struct PausaCombate {
 
 pub static PAUSA_COMBATE: Mutex<Option<PausaCombate>> = Mutex::new(None);
 
+/// Mouse interactions queued by the render thread for the game-thread director.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum MouseAction {
+    Hover(usize),
+    Click(usize),
+    RightClick,
+    Button(u16),
+    CharWeapon(usize),
+    CharAppearance(usize),
+    CharSummon(usize),
+    CharStep(i8),
+    Scroll(i8),
+}
+
+pub(crate) static MOUSE_ACTIONS: Mutex<Vec<MouseAction>> = Mutex::new(Vec::new());
+
 /// El personaje existe y no hay carga ni viaje en curso: ya se le pueden poner atributos y equipo.
 fn jugador_listo() -> bool {
     player_hp().unwrap_or(0) > 0 && crate::player_area().is_some_and(|a| a != 255) && !flag_get(HUB_WARP_FLAG) && crate::screen_fade() < 0.05

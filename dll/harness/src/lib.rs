@@ -69,13 +69,13 @@ fn start(module: HMODULE) {
     // Fuera de DllMain: desviar funciones con el loader lock tomado es peligroso.
     std::thread::spawn(|| {
         log(&pad::install());
-        // Teclado (DirectInput): en la versión de jugador, para aceptar en el título con E e Intro.
+        // Keyboard and mouse hooks (DirectInput + cursor release for mod menus).
         log(&pad::install_dinput());
+        log(&pad::install_cursor());
         // Solo para las pruebas en segundo plano (la versión de jugador no los lleva).
         if cfg!(feature = "banco") {
             log(&pad::install_focus());
             log(&pad::install_window_pin());
-            log(&pad::install_cursor());
         }
     });
     // Overlay (DirectX 12). La raíz del proyecto es la carpeta padre de runtime/.

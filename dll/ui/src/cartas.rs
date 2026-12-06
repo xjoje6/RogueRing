@@ -176,12 +176,14 @@ pub fn draw(ui: &Ui, v: &CardScreen, tex: &MapTextures, fonts: &Fonts) {
         let f = estilo::Fila { icon: card.icon, nombre: &card.nombre, sub: &sub, sub_col, sel: v.selected == i, apagada: card.apagada, doble: card.doble };
         let y = top + paso * i as f32 + (paso - alto) / 2.0;
         estilo::fila(ui, &dl, fonts, &tex.menu, &lz, x + (1.0 - a) * lz.d(30.0), y, ancho, alto, &f, k_sel, a);
+        estilo::hit_rect([x, y - lz.d(6.0), x + ancho, y + alto + lz.d(6.0)], estilo::HitTarget::Item(i));
     }
     if let Some(sal) = &v.salir {
         let i = v.cards.len();
         let a = adorno::appear(v.t, i + 1);
         let y = top + paso * i as f32 + (paso - lz.d(44.0)) / 2.0;
-        estilo::opcion(ui, &dl, fonts, &tex.menu, &lz, x, y, ancho, sal, "", v.selected == i, false, k_sel, a);
+        let alto_s = estilo::opcion(ui, &dl, fonts, &tex.menu, &lz, x, y, ancho, sal, "", v.selected == i, false, k_sel, a);
+        estilo::hit_rect([x, y - lz.d(6.0), x + ancho, y + alto_s], estilo::HitTarget::Item(i));
     }
 
     // Ficha de lo elegido, a la derecha de la raya.

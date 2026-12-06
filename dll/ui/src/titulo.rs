@@ -63,6 +63,7 @@ pub fn draw(ui: &Ui, v: &TituloView, tex: &MapTextures, fonts: &Fonts) {
         let a = adorno::appear(v.t, i + 1);
         let sel = v.selected == i;
         let alto = estilo::opcion(ui, &dl, fonts, &tex.menu, &lz, x, y, ancho, texto, if sel { detalle } else { "" }, sel, *apagada, k_sel, a);
+        estilo::hit_rect([x, y - lz.d(6.0), x + ancho, y + alto], estilo::HitTarget::Item(i));
         y += alto + lz.d(22.0);
     }
 

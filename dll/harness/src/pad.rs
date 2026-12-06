@@ -154,6 +154,67 @@ fn injected() -> Option<u16> {
 
 /// Botones del mando tal como llegan (real + virtual), para la navegación de las pantallas del mod.
 pub static UI_BUTTONS: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+/// Keyboard buttons mapped into the same bitmask as XInput for navigating mod menus.
+pub static KB_BUTTONS: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+/// When true, Escape maps to Back (B) instead of Pause (START) on keyboard.
+pub static ESC_IS_BACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// True while a mod screen needs the OS mouse cursor unclipped and free to move.
+pub static FREE_CURSOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// True when the last active menu input came from keyboard/mouse (switches button hints).
+pub static MODO_TECLADO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Tracks whether a real XInput gamepad has been observed connected in this session.
+static MANDO_VISTO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// 256-bit lock-free mask of keyboard scancodes held when a mod screen closed (suppressed until release).
+static KB_RETENIDOS: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+
+/// Combined controller + keyboard button bitmask for mod menu navigation.
+pub fn ui_buttons() -> u16 {
+    UI_BUTTONS.load(Ordering::Relaxed) | KB_BUTTONS.load(Ordering::Relaxed)
+}
+
+pub fn modo_teclado() -> bool {
+    MODO_TECLADO.load(Ordering::Relaxed)
+}
+
+pub fn set_modo_teclado(kb: bool) {
+    MODO_TECLADO.store(kb, Ordering::Relaxed);
+}
+
+/// Releases or restores cursor clipping/centering for mod menus.
+pub fn set_free_cursor(free: bool) {
+    let prev = FREE_CURSOR.swap(free, Ordering::Relaxed);
+    if free && !prev {
+        unsafe {
+            if let Some((tramp, _)) = CLIP_CURSOR.get() {
+                let orig: unsafe extern "system" fn(*const std::ffi::c_void) -> i32 = std::mem::transmute(*tramp);
+                orig(std::ptr::null());
+            } else {
+                let _ = windows::Win32::UI::WindowsAndMessaging::ClipCursor(None);
+            }
+        }
+    }
+}
+
+/// True when the Elden Ring process actually owns the foreground window (ignores simulated focus).
+pub fn game_has_focus() -> bool {
+    if background() {
+        return false;
+    }
+    unsafe {
+        let hwnd = if let Some((tramp, _)) = FG.get() {
+            let orig: unsafe extern "system" fn() -> isize = std::mem::transmute(*tramp);
+            windows::Win32::Foundation::HWND(orig() as *mut std::ffi::c_void)
+        } else {
+            windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow()
+        };
+        if hwnd.0.is_null() {
+            return false;
+        }
+        let mut pid = 0u32;
+        windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        pid == windows::Win32::System::Threading::GetCurrentProcessId()
+    }
+}
 /// Ataque cargado: RT mantenido al menos 0,6 s y soltado. Lo consume el motor de efectos.
 static CHARGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RT_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
@@ -194,6 +255,11 @@ unsafe fn apply(user: u32, st: *mut XInputState, r: u32) -> u32 {
     let Some(b) = injected() else { return r };
     // Sin mando real: el mando virtual del banco de pruebas sigue «conectado»; en la versión de
     // jugador no hay nada que hacer (los menús del mod se manejan con el mando).
+    if r == 0 {
+        MANDO_VISTO.store(true, Ordering::Relaxed);
+    } else if !MANDO_VISTO.load(Ordering::Relaxed) {
+        MODO_TECLADO.store(true, Ordering::Relaxed);
+    }
     if r != 0 && !cfg!(feature = "banco") && !forzado() {
         return r;
     }
@@ -202,6 +268,8 @@ unsafe fn apply(user: u32, st: *mut XInputState, r: u32) -> u32 {
         // pantalla del mod solo pasan las pulsaciones forzadas: solo cuentan las del mod.
         if r != 0 || background() || (BLOCK_GAME.load(Ordering::Relaxed) && forzado()) {
             std::ptr::write_bytes(st, 0, 1);
+        } else if (*st).pad.buttons != 0 || (*st).pad.thumb_lx.abs() > 8000 || (*st).pad.thumb_ly.abs() > 8000 {
+            MODO_TECLADO.store(false, Ordering::Relaxed);
         }
         (*st).pad.buttons |= b;
         if let Some((x, y, hasta)) = *STICK.lock().unwrap()
@@ -406,7 +474,7 @@ static SET_CURSOR: OnceLock<(usize, RawDetour)> = OnceLock::new();
 static CLIP_CURSOR: OnceLock<(usize, RawDetour)> = OnceLock::new();
 
 unsafe extern "system" fn set_cursor_pos_hook(x: i32, y: i32) -> i32 {
-    if background() {
+    if background() || FREE_CURSOR.load(Ordering::Relaxed) {
         return 1;
     }
     let orig: unsafe extern "system" fn(i32, i32) -> i32 = unsafe { std::mem::transmute(SET_CURSOR.get().unwrap().0) };
@@ -415,7 +483,7 @@ unsafe extern "system" fn set_cursor_pos_hook(x: i32, y: i32) -> i32 {
 
 unsafe extern "system" fn clip_cursor_hook(rect: *const std::ffi::c_void) -> i32 {
     let orig: unsafe extern "system" fn(*const std::ffi::c_void) -> i32 = unsafe { std::mem::transmute(CLIP_CURSOR.get().unwrap().0) };
-    unsafe { orig(if background() { std::ptr::null() } else { rect }) }
+    unsafe { orig(if background() || FREE_CURSOR.load(Ordering::Relaxed) { std::ptr::null() } else { rect }) }
 }
 
 /// Desvía SetCursorPos y ClipCursor (ver arriba). Devuelve texto para el log.
@@ -450,12 +518,125 @@ unsafe extern "system" fn dinput_state_hook_1(this: usize, size: u32, data: *mut
     unsafe { dinput_state(1, this, size, data) }
 }
 
+/// Latched bit for Escape and Tab so holding a key across a screen transition never flips its role mid-press.
+static ESC_LATCH: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+static TAB_LATCH: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+
+fn kb_mark_held(code: usize) {
+    KB_RETENIDOS[code / 64].fetch_or(1u64 << (code % 64), Ordering::Relaxed);
+}
+
+fn kb_map_buttons(buf: &[u8; 256]) -> u16 {
+    let down = |k: usize| buf[k] & 0x80 != 0;
+    let mut b = 0u16;
+    if down(0x11) || down(0xC8) {
+        b |= 0x0001; // W / Up
+    }
+    if down(0x1F) || down(0xD0) {
+        b |= 0x0002; // S / Down
+    }
+    if down(0x1E) || down(0xCB) {
+        b |= 0x0004; // A / Left
+    }
+    if down(0x20) || down(0xCD) {
+        b |= 0x0008; // D / Right
+    }
+    if down(0x1C) || down(0x9C) || down(0x39) {
+        b |= 0x1000; // Enter / Numpad Enter / Space -> A
+    }
+    if down(0x0E) {
+        b |= 0x2000; // Backspace -> B
+    }
+    if down(0x01) {
+        let mut bit = ESC_LATCH.load(Ordering::Relaxed);
+        if bit == 0 {
+            bit = if ESC_IS_BACK.load(Ordering::Relaxed) { 0x2000 } else { 0x0010 };
+            ESC_LATCH.store(bit, Ordering::Relaxed);
+        }
+        b |= bit;
+    } else {
+        ESC_LATCH.store(0, Ordering::Relaxed);
+    }
+    if down(0x10) {
+        b |= 0x0100; // Q -> LB
+    }
+    if down(0x12) {
+        b |= 0x0200; // E -> RB
+    }
+    if down(0x21) {
+        b |= 0x4000; // F -> X
+    }
+    if down(0x0F) {
+        let mut bit = TAB_LATCH.load(Ordering::Relaxed);
+        if bit == 0 {
+            bit = if SELECT_PROPIO.load(Ordering::Relaxed) { 0x0020 } else { 0x8000 };
+            TAB_LATCH.store(bit, Ordering::Relaxed);
+        }
+        b |= bit;
+    } else {
+        TAB_LATCH.store(0, Ordering::Relaxed);
+    }
+    b
+}
+
 unsafe fn dinput_state(i: usize, this: usize, size: u32, data: *mut u8) -> i32 {
     let orig = DINPUT.lock().unwrap().get(i).map(|d| d.0).unwrap_or(0);
     let f: GetDeviceStateFn = unsafe { std::mem::transmute(orig) };
     let hr = unsafe { f(this, size, data) };
-    if hr == 0 && background() && !data.is_null() {
-        unsafe { std::ptr::write_bytes(data, 0, size as usize) };
+    if hr == 0 && !data.is_null() {
+        let block = BLOCK_GAME.load(Ordering::Relaxed);
+        if background() {
+            unsafe { std::ptr::write_bytes(data, 0, size as usize) };
+            KB_BUTTONS.store(0, Ordering::Relaxed);
+        } else if size == 256 {
+            let buf = unsafe { &mut *(data as *mut [u8; 256]) };
+            if game_has_focus() {
+                let kb = kb_map_buttons(buf);
+                KB_BUTTONS.store(kb, Ordering::Relaxed);
+                if kb != 0 && (block || (kb & 0x0030) != 0) {
+                    MODO_TECLADO.store(true, Ordering::Relaxed);
+                }
+            } else {
+                KB_BUTTONS.store(0, Ordering::Relaxed);
+            }
+            if block {
+                for (k, v) in buf.iter_mut().enumerate() {
+                    if *v & 0x80 != 0 {
+                        kb_mark_held(k);
+                    }
+                    *v = 0;
+                }
+            } else {
+                // Keep Esc (pause) or Tab (return from native settings) from reaching Elden Ring.
+                if MENU_PROPIO.load(Ordering::Relaxed) && buf[0x01] & 0x80 != 0 {
+                    kb_mark_held(0x01);
+                    buf[0x01] = 0;
+                } else if SELECT_PROPIO.load(Ordering::Relaxed) && buf[0x0F] & 0x80 != 0 {
+                    kb_mark_held(0x0F);
+                    buf[0x0F] = 0;
+                }
+                for (word_idx, atom) in KB_RETENIDOS.iter().enumerate() {
+                    let mut mask = atom.load(Ordering::Relaxed);
+                    if mask == 0 {
+                        continue;
+                    }
+                    let mut keep = 0u64;
+                    while mask != 0 {
+                        let bit = mask.trailing_zeros() as usize;
+                        mask &= mask - 1;
+                        let code = word_idx * 64 + bit;
+                        if buf[code] & 0x80 != 0 {
+                            buf[code] = 0;
+                            keep |= 1u64 << bit;
+                        }
+                    }
+                    atom.store(keep, Ordering::Relaxed);
+                }
+            }
+        } else if block && (size == 16 || size == 20) {
+            // Suppress DirectInput mouse deltas and clicks from reaching gameplay behind mod menus.
+            unsafe { std::ptr::write_bytes(data, 0, size as usize) };
+        }
     }
     // Teclado (256 teclas): E (0x12) e Intro (0x1C) mientras el arranque acepta en el título.
     if hr == 0 && size == 256 && !data.is_null() && TECLADO.lock().unwrap().is_some_and(|t| Instant::now() < t) {
